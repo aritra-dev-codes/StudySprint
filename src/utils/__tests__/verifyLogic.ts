@@ -1,0 +1,620 @@
+import assert from 'node:assert/strict';
+import {
+  calculateAverageConfidence,
+  calculateDailyActivity,
+  calculateStudyStreak,
+  calculateSubjectStats,
+  calculateTotalMinutes,
+  calculateWeeklyGoalSummary,
+  filterStudyEntries,
+  findWeakestSubjects,
+  generateSmartAlerts,
+  getRecentlyStudiedSubjects,
+  getRollingWeekEntries,
+  sortEntriesNewestFirst,
+} from '../analytics';
+import {
+  daysBetweenLocalDates,
+  getLastSevenDaysRange,
+  isDateInRollingWeek,
+  isValidDateString,
+  shiftLocalDate,
+} from '../dateUtils';
+import { createSampleEntries } from '../sampleData';
+import {
+  DEFAULT_SETTINGS,
+  loadFromStorage,
+  saveEntriesToStorage,
+  saveSettingsToStorage,
+  STORAGE_KEYS,
+  StorageLike,
+} from '../storage';
+import { validateDateRange, validateStudyEntry, validateWeeklyGoal } from '../validation';
+import { StudyEntry } from '../../types/study';
+
+const TODAY = '2026-12-10';
+let passed = 0;
+
+function runTest(name: string, fn: () => void) {
+  fn();
+  passed += 1;
+  console.log(`PASS: ${name}`);
+}
+
+function createMemoryStorage(initial: Record<string, string> = {}): StorageLike & {
+  dump: () => Record<string, string>;
+} {
+  const store = new Map<string, string>(Object.entries(initial));
+  return {
+    getItem(key: string) {
+      return store.has(key) ? (store.get(key) ?? null) : null;
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    dump() {
+      return Object.fromEntries(store.entries());
+    },
+  };
+}
+
+// 1. Date & Rolling 7-Day Window Tests
+runTest('Rolling 7-day range includes today and exactly 6 prior local days', () => {
+  const range = getLastSevenDaysRange(TODAY);
+  assert.equal(range.dates.length, 7);
+  assert.equal(range.start, '2026-12-04');
+  assert.equal(range.end, '2026-12-10');
+  assert.equal(isDateInRollingWeek('2026-12-10', TODAY), true);
+  assert.equal(isDateInRollingWeek('2026-12-04', TODAY), true);
+  assert.equal(isDateInRollingWeek('2026-12-03', TODAY), false);
+  assert.equal(isDateInRollingWeek('2026-12-11', TODAY), false);
+});
+
+runTest('Invalid calendar dates are rejected accurately', () => {
+  assert.equal(isValidDateString('2026-02-28'), true);
+  assert.equal(isValidDateString('2024-02-29'), true);
+  assert.equal(isValidDateString('2026-02-29'), false);
+  assert.equal(isValidDateString('2026-02-30'), false);
+  assert.equal(isValidDateString('2026-13-01'), false);
+  assert.equal(isValidDateString('not-a-date'), false);
+});
+
+runTest('Calendar day difference handles month & year transitions cleanly', () => {
+  assert.equal(daysBetweenLocalDates('2026-12-07', '2026-12-10'), 3);
+  assert.equal(daysBetweenLocalDates('2025-12-30', '2026-01-02'), 3);
+  assert.equal(daysBetweenLocalDates('2026-12-10', '2026-12-10'), 0);
+});
+
+// 2. F1 Validation Tests
+runTest('Valid entry passes validation and normalizes subject whitespace & casing', () => {
+  const result = validateStudyEntry(
+    {
+      date: TODAY,
+      subject: '  physics  ',
+      topic: '  Electrostatics   review ',
+      minutes: '60',
+      confidence: 3,
+    },
+    ['Physics', 'Mathematics'],
+    TODAY,
+  );
+  assert.equal(result.isValid, true);
+  assert.equal(result.sanitized?.subject, 'Physics');
+  assert.equal(result.sanitized?.topic, 'Electrostatics review');
+  assert.equal(result.sanitized?.minutes, 60);
+});
+
+runTest('Invalid entries (blank, zero, negative, decimal, >1440m, future date, invalid confidence) are rejected', () => {
+  const bad1 = validateStudyEntry(
+    { date: '2026-12-11', subject: '   ', topic: '   ', minutes: '-15', confidence: 7 },
+    [],
+    TODAY,
+  );
+  assert.equal(bad1.isValid, false);
+  assert.ok(bad1.errors.date);
+  assert.ok(bad1.errors.subject);
+  assert.ok(bad1.errors.topic);
+  assert.ok(bad1.errors.minutes);
+  assert.ok(bad1.errors.confidence);
+
+  const badZero = validateStudyEntry(
+    { date: TODAY, subject: 'Math', topic: 'Limits', minutes: '0', confidence: 3 },
+    [],
+    TODAY,
+  );
+  assert.equal(badZero.isValid, false);
+  assert.ok(badZero.errors.minutes);
+
+  const badDecimal = validateStudyEntry(
+    { date: TODAY, subject: 'Math', topic: 'Limits', minutes: '45.5', confidence: 3 },
+    [],
+    TODAY,
+  );
+  assert.equal(badDecimal.isValid, false);
+  assert.ok(badDecimal.errors.minutes);
+
+  const badHuge = validateStudyEntry(
+    { date: TODAY, subject: 'Math', topic: 'Limits', minutes: '1441', confidence: 3 },
+    [],
+    TODAY,
+  );
+  assert.equal(badHuge.isValid, false);
+  assert.ok(badHuge.errors.minutes);
+
+  const badLong = validateStudyEntry(
+    { date: TODAY, subject: 'A'.repeat(61), topic: 'B'.repeat(121), minutes: '45', confidence: 3 },
+    [],
+    TODAY,
+  );
+  assert.equal(badLong.isValid, false);
+  assert.ok(badLong.errors.subject);
+  assert.ok(badLong.errors.topic);
+});
+
+// 3. Empty State & Single-Entry Edge Cases
+runTest('Empty state produces zero totals, null averages/weakest, 7 zero-minute days, and no NaN/Infinity', () => {
+  const empty: StudyEntry[] = [];
+  assert.equal(calculateTotalMinutes(empty), 0);
+  assert.equal(calculateAverageConfidence(empty), null);
+  assert.equal(findWeakestSubjects(empty), null);
+  assert.deepEqual(calculateSubjectStats(empty), []);
+
+  const daily = calculateDailyActivity(empty, TODAY);
+  assert.equal(daily.length, 7);
+  assert.equal(daily.every((d) => d.totalMinutes === 0 && d.sessionCount === 0), true);
+
+  const goal = calculateWeeklyGoalSummary(empty, 10, TODAY);
+  assert.equal(goal.completedMinutes, 0);
+  assert.equal(goal.remainingMinutes, 600);
+  assert.equal(goal.percentage, 0);
+  assert.equal(goal.barPercentage, 0);
+  assert.equal(Number.isFinite(goal.percentage), true);
+
+  const alerts = generateSmartAlerts(empty, 10, TODAY);
+  assert.equal(alerts.filter((a) => a.category === 'revision').length, 0);
+  assert.equal(alerts.filter((a) => a.category === 'goal').length, 1);
+});
+
+runTest('Single entry and deleting last entry recalculate cleanly', () => {
+  const single: StudyEntry[] = [
+    {
+      id: 'only-1',
+      date: TODAY,
+      subject: 'Biology',
+      topic: 'Cell division',
+      minutes: 45,
+      confidence: 4,
+      createdAt: '2026-12-10T08:00:00Z',
+    },
+  ];
+  assert.equal(calculateTotalMinutes(single), 45);
+  assert.equal(findWeakestSubjects(single)?.subjects[0].subject, 'Biology');
+  assert.equal(getRecentlyStudiedSubjects(single, TODAY).length, 1);
+
+  // Simulate deleting the final entry
+  const afterDelete = single.filter((e) => e.id !== 'only-1');
+  assert.equal(calculateTotalMinutes(afterDelete), 0);
+  assert.equal(findWeakestSubjects(afterDelete), null);
+  assert.equal(getRecentlyStudiedSubjects(afterDelete, TODAY).length, 0);
+});
+
+// 4. Defensive Calculation Guards (Future Dates, Negative Durations, Sorting, Subject Casing)
+runTest('Future-dated entries are excluded from rolling week, daily chart, and cannot suppress revision alerts', () => {
+  const entries: StudyEntry[] = [
+    {
+      id: 'past-phys',
+      date: shiftLocalDate(TODAY, -4),
+      subject: 'Physics',
+      topic: 'Optics',
+      minutes: 60,
+      confidence: 3,
+      createdAt: '2026-12-06T08:00:00Z',
+    },
+    {
+      id: 'future-phys',
+      date: shiftLocalDate(TODAY, 2),
+      subject: 'Physics',
+      topic: 'Planned review',
+      minutes: 90,
+      confidence: 5,
+      createdAt: '2026-12-10T09:00:00Z',
+    },
+  ];
+
+  const weekly = getRollingWeekEntries(entries, TODAY);
+  assert.equal(weekly.length, 1);
+  assert.equal(weekly[0].id, 'past-phys');
+
+  const dailySum = calculateDailyActivity(entries, TODAY).reduce((acc, d) => acc + d.totalMinutes, 0);
+  assert.equal(dailySum, 60);
+
+  const alerts = generateSmartAlerts(entries, 10, TODAY);
+  const revisionSubjects = alerts.filter((a) => a.category === 'revision').map((a) => a.actionSubject);
+  assert.deepEqual(revisionSubjects, ['Physics']);
+  assert.equal(getRecentlyStudiedSubjects(entries, TODAY).length, 0);
+});
+
+runTest('Malformed negative or NaN durations never produce negative totals or chart bars', () => {
+  const dirty: StudyEntry[] = [
+    {
+      id: 'good',
+      date: TODAY,
+      subject: 'Math',
+      topic: 'Limits',
+      minutes: 50,
+      confidence: 4,
+      createdAt: '2026-12-10T08:00:00Z',
+    },
+    {
+      id: 'bad-neg',
+      date: TODAY,
+      subject: 'Math',
+      topic: 'Bad negative',
+      minutes: -120,
+      confidence: 3,
+      createdAt: '2026-12-10T09:00:00Z',
+    },
+    {
+      id: 'bad-nan',
+      date: TODAY,
+      subject: 'Math',
+      topic: 'Bad NaN',
+      minutes: Number.NaN,
+      confidence: 3,
+      createdAt: '2026-12-10T10:00:00Z',
+    },
+  ];
+  assert.equal(calculateTotalMinutes(dirty), 50);
+  assert.equal(calculateSubjectStats(dirty)[0].totalMinutes, 50);
+  const todayPoint = calculateDailyActivity(dirty, TODAY)[6];
+  assert.equal(todayPoint.totalMinutes, 50);
+});
+
+runTest('Same-day entries sort newest-first with deterministic createdAt and ID tie-breaking', () => {
+  const unsorted: StudyEntry[] = [
+    { id: 'entry-b', date: TODAY, subject: 'Math', topic: 'B', minutes: 30, confidence: 3, createdAt: '2026-12-10T10:00:00Z' },
+    { id: 'entry-a', date: TODAY, subject: 'Math', topic: 'A', minutes: 30, confidence: 3, createdAt: '2026-12-10T10:00:00Z' },
+    { id: 'entry-c', date: TODAY, subject: 'Math', topic: 'C', minutes: 30, confidence: 3, createdAt: '2026-12-10T11:00:00Z' },
+    { id: 'entry-old', date: shiftLocalDate(TODAY, -1), subject: 'Math', topic: 'Old', minutes: 30, confidence: 3, createdAt: '2026-12-09T23:00:00Z' },
+  ];
+  const sorted = sortEntriesNewestFirst(unsorted);
+  assert.deepEqual(
+    sorted.map((e) => e.id),
+    ['entry-c', 'entry-a', 'entry-b', 'entry-old'],
+  );
+});
+
+runTest('Case/whitespace subject variants merge cleanly in stats and smart alerts', () => {
+  const entries: StudyEntry[] = [
+    {
+      id: 'p1',
+      date: shiftLocalDate(TODAY, -5),
+      subject: 'physics',
+      topic: 'Kinematics',
+      minutes: 40,
+      confidence: 2,
+      createdAt: '2026-12-05T10:00:00Z',
+    },
+    {
+      id: 'p2',
+      date: shiftLocalDate(TODAY, -4),
+      subject: '  Physics  ',
+      topic: 'Forces',
+      minutes: 60,
+      confidence: 4,
+      createdAt: '2026-12-06T10:00:00Z',
+    },
+  ];
+  const stats = calculateSubjectStats(entries);
+  assert.equal(stats.length, 1);
+  assert.equal(stats[0].totalMinutes, 100);
+  assert.equal(stats[0].averageConfidence, 3);
+
+  const revisionAlerts = generateSmartAlerts(entries, 10, TODAY).filter((a) => a.category === 'revision');
+  assert.equal(revisionAlerts.length, 1);
+  assert.equal(revisionAlerts[0].daysSinceLastStudy, 4);
+});
+
+// 5. Weakest Subject & Tie Detection Tests
+runTest('Weakest subject uses average confidence (not study hours) and detects ties', () => {
+  const entries: StudyEntry[] = [
+    { id: '1', date: TODAY, subject: 'Physics', topic: 'Optics', minutes: 180, confidence: 2, createdAt: '2026-12-10T01:00:00Z' },
+    { id: '2', date: TODAY, subject: 'Chemistry', topic: 'Organic', minutes: 20, confidence: 5, createdAt: '2026-12-10T02:00:00Z' },
+    { id: '3', date: TODAY, subject: 'Mathematics', topic: 'Vectors', minutes: 45, confidence: 2, createdAt: '2026-12-10T03:00:00Z' },
+  ];
+  const weakest = findWeakestSubjects(entries);
+  assert.ok(weakest);
+  assert.equal(weakest.lowestConfidence, 2);
+  assert.deepEqual(
+    weakest.subjects.map((s) => s.subject),
+    ['Mathematics', 'Physics'],
+  );
+});
+
+// 6. F4 Filter & Date Range Validation Tests
+runTest('Filter and search work non-destructively with combined AND criteria and zero-result handling', () => {
+  const sample = createSampleEntries(TODAY);
+  const originalSnapshot = JSON.stringify(sample);
+
+  const filtered = filterStudyEntries(sample, {
+    search: '  BONDING ',
+    subject: 'chemistry',
+    startDate: shiftLocalDate(TODAY, -2),
+    endDate: TODAY,
+  });
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].subject, 'Chemistry');
+
+  const noMatch = filterStudyEntries(sample, {
+    search: 'quantum mechanics',
+    subject: 'ALL',
+    startDate: '',
+    endDate: '',
+  });
+  assert.equal(noMatch.length, 0);
+
+  // Non-destructive verification
+  assert.equal(JSON.stringify(sample), originalSnapshot);
+
+  assert.ok(validateDateRange('2026-12-10', '2026-12-01') !== null);
+  assert.ok(validateDateRange('2026-02-30', '2026-12-10') !== null);
+  assert.equal(validateDateRange('2026-12-01', '2026-12-10'), null);
+});
+
+// 7. F5 Goal Edge Cases Tests
+runTest('Weekly goal handles unset (0), shortfall, exact achieved, and exceeded without NaN or Infinity', () => {
+  const sample = createSampleEntries(TODAY);
+  const weekly = getRollingWeekEntries(sample, TODAY);
+  // Sample has 45 + 90 + 75 + 30 + 60 = 300 mins in rolling 7 days (50 min History is 11 days ago)
+  assert.equal(weekly.length, 5);
+
+  const unset = calculateWeeklyGoalSummary(sample, 0, TODAY);
+  assert.equal(unset.status, 'unset');
+  assert.equal(unset.percentage, 0);
+  assert.equal(Number.isNaN(unset.percentage), false);
+
+  const inProgress = calculateWeeklyGoalSummary(sample, 10, TODAY);
+  assert.equal(inProgress.status, 'in_progress');
+  assert.equal(inProgress.completedMinutes, 300);
+  assert.equal(inProgress.remainingMinutes, 300);
+  assert.equal(inProgress.percentage, 50);
+
+  const achieved = calculateWeeklyGoalSummary(sample, 5, TODAY);
+  assert.equal(achieved.status, 'achieved');
+  assert.equal(achieved.percentage, 100);
+  assert.equal(achieved.barPercentage, 100);
+  assert.equal(achieved.remainingMinutes, 0);
+  assert.equal(achieved.exceededMinutes, 0);
+
+  const exceeded = calculateWeeklyGoalSummary(sample, 4, TODAY);
+  assert.equal(exceeded.status, 'exceeded');
+  assert.equal(exceeded.percentage, 125);
+  assert.equal(exceeded.barPercentage, 100);
+  assert.equal(exceeded.exceededMinutes, 60);
+
+  assert.equal(validateWeeklyGoal('0').isValid, false);
+  assert.equal(validateWeeklyGoal('-5').isValid, false);
+  assert.equal(validateWeeklyGoal('113').isValid, false);
+  assert.equal(validateWeeklyGoal('12.5').isValid, true);
+});
+
+// 8. F6 Smart Alerts Tests
+runTest('Smart alerts detect >=3 day revision reminders and update immediately when subject is studied today', () => {
+  const sample = createSampleEntries(TODAY);
+  const alerts = generateSmartAlerts(sample, 10, TODAY);
+
+  const revisionAlerts = alerts.filter((a) => a.category === 'revision');
+  const goalAlerts = alerts.filter((a) => a.category === 'goal');
+
+  // Physics (4 days ago), English (3 days ago), History (11 days ago) should trigger; Math (0d), Chem (1d), CS (2d) should NOT.
+  const alertedSubjects = revisionAlerts.map((a) => a.actionSubject).sort();
+  assert.deepEqual(alertedSubjects, ['English', 'History', 'Physics']);
+  assert.equal(goalAlerts.length, 1);
+  assert.match(goalAlerts[0].message, /5 hours short/);
+
+  const recent = getRecentlyStudiedSubjects(sample, TODAY).map((r) => r.subject).sort();
+  assert.deepEqual(recent, ['Chemistry', 'Computer Science', 'Mathematics']);
+
+  // Adding a Physics session today must clear the Physics revision alert immediately
+  const updated: StudyEntry[] = [
+    ...sample,
+    {
+      id: 'new-phys',
+      date: TODAY,
+      subject: 'Physics',
+      topic: 'Gauss Law',
+      minutes: 60,
+      confidence: 4,
+      createdAt: '2026-12-10T10:00:00Z',
+    },
+  ];
+  const updatedAlerts = generateSmartAlerts(updated, 10, TODAY);
+  const updatedSubjects = updatedAlerts
+    .filter((a) => a.category === 'revision')
+    .map((a) => a.actionSubject)
+    .sort();
+  assert.deepEqual(updatedSubjects, ['English', 'History']);
+});
+
+runTest('Daily activity chart produces 7 chronological days summing to rolling week total', () => {
+  const sample = createSampleEntries(TODAY);
+  const daily = calculateDailyActivity(sample, TODAY);
+  assert.equal(daily.length, 7);
+  assert.equal(daily[6].date, TODAY);
+  assert.equal(daily[6].isToday, true);
+  const sum = daily.reduce((acc, d) => acc + d.totalMinutes, 0);
+  assert.equal(sum, 300);
+});
+
+// 9. F2 Storage Persistence & Corruption Recovery Tests
+runTest('Storage save and reload round-trip persists entries and settings reliably', () => {
+  const mockStorage = createMemoryStorage();
+  const sample = createSampleEntries(TODAY);
+
+  assert.equal(loadFromStorage(mockStorage).isFirstRun, true);
+
+  const saveEntriesRes = saveEntriesToStorage(sample, mockStorage);
+  const saveSettingsRes = saveSettingsToStorage(
+    { weeklyGoalHours: 12.5, subjectSuggestions: ['Physics', 'Mathematics'] },
+    mockStorage,
+  );
+  assert.equal(saveEntriesRes.ok, true);
+  assert.equal(saveSettingsRes.ok, true);
+
+  const reloaded = loadFromStorage(mockStorage);
+  assert.equal(reloaded.isFirstRun, false);
+  assert.equal(reloaded.status.available, true);
+  assert.equal(reloaded.status.recoveredFromError, false);
+  assert.equal(reloaded.entries.length, sample.length);
+  assert.equal(reloaded.settings.weeklyGoalHours, 12.5);
+});
+
+runTest('Corrupted localStorage JSON recovers safely and preserves a raw backup', () => {
+  const corruptPayload = '{not valid json!!!';
+  const mockStorage = createMemoryStorage({
+    [STORAGE_KEYS.INITIALIZED]: 'true',
+    [STORAGE_KEYS.ENTRIES]: corruptPayload,
+    [STORAGE_KEYS.SETTINGS]: 'broken-settings',
+  });
+
+  const loaded = loadFromStorage(mockStorage);
+  assert.equal(loaded.status.available, true);
+  assert.equal(loaded.status.recoveredFromError, true);
+  assert.ok(loaded.status.errorMessage);
+  assert.deepEqual(loaded.entries, []);
+  assert.equal(loaded.settings.weeklyGoalHours, DEFAULT_SETTINGS.weeklyGoalHours);
+
+  // Raw corrupted strings must be preserved in backup keys without silent loss
+  const rawStore = mockStorage.dump();
+  assert.equal(rawStore[STORAGE_KEYS.BACKUP_CORRUPT_ENTRIES], corruptPayload);
+  assert.equal(rawStore[STORAGE_KEYS.BACKUP_CORRUPT_SETTINGS], 'broken-settings');
+});
+
+runTest('Partially malformed entries and duplicate IDs are skipped while preserving valid records', () => {
+  const mixedPayload = JSON.stringify([
+    {
+      id: 'valid-1',
+      date: TODAY,
+      subject: '  physics ',
+      topic: '  Optics   notes ',
+      minutes: 45,
+      confidence: 4,
+      createdAt: '2026-12-10T08:00:00Z',
+    },
+    {
+      id: 'valid-1', // duplicate ID
+      date: TODAY,
+      subject: 'Physics',
+      topic: 'Duplicate record',
+      minutes: 30,
+      confidence: 3,
+      createdAt: '2026-12-10T09:00:00Z',
+    },
+    {
+      id: 'bad-neg',
+      date: TODAY,
+      subject: 'Chemistry',
+      topic: 'Invalid negative',
+      minutes: -20,
+      confidence: 3,
+      createdAt: '2026-12-10T09:00:00Z',
+    },
+    {
+      id: 'bad-over-24h',
+      date: TODAY,
+      subject: 'Chemistry',
+      topic: 'Over 24 hours',
+      minutes: 2000,
+      confidence: 3,
+      createdAt: '2026-12-10T09:00:00Z',
+    },
+  ]);
+
+  const mockStorage = createMemoryStorage({
+    [STORAGE_KEYS.INITIALIZED]: 'true',
+    [STORAGE_KEYS.ENTRIES]: mixedPayload,
+  });
+
+  const loaded = loadFromStorage(mockStorage);
+  assert.equal(loaded.status.recoveredFromError, true);
+  assert.equal(loaded.entries.length, 1);
+  assert.equal(loaded.entries[0].id, 'valid-1');
+  assert.equal(loaded.entries[0].subject, 'Physics');
+  assert.equal(loaded.entries[0].topic, 'Optics notes');
+});
+
+runTest('Unavailable localStorage falls back gracefully in memory without throwing', () => {
+  const loaded = loadFromStorage(null);
+  assert.equal(loaded.status.available, false);
+  assert.ok(loaded.status.errorMessage);
+  assert.deepEqual(loaded.entries, []);
+
+  const saveRes = saveEntriesToStorage([], null);
+  assert.equal(saveRes.ok, false);
+  assert.ok(saveRes.error);
+});
+
+// 10. Optional Extra: Deterministic Study Streak Tests
+runTest('Study streak counts consecutive local calendar days from sample data and updates on gaps', () => {
+  const sample = createSampleEntries(TODAY);
+  // Sample entries are on 0, -1, -2, -3, -4, and -11 => 5 consecutive days ending today
+  const streak = calculateStudyStreak(sample, TODAY);
+  assert.equal(streak.currentStreakDays, 5);
+  assert.equal(streak.longestStreakDays, 5);
+  assert.equal(streak.studiedToday, true);
+
+  // Removing day -1 breaks current streak down to 1 (today only), while longest remains 3 (-2, -3, -4)
+  const broken = sample.filter((e) => e.date !== shiftLocalDate(TODAY, -1));
+  const brokenStreak = calculateStudyStreak(broken, TODAY);
+  assert.equal(brokenStreak.currentStreakDays, 1);
+  assert.equal(brokenStreak.longestStreakDays, 3);
+  assert.equal(brokenStreak.studiedToday, true);
+});
+
+runTest('Study streak handles empty history, yesterday-ending active streak, and excludes future dates', () => {
+  assert.deepEqual(calculateStudyStreak([], TODAY), {
+    currentStreakDays: 0,
+    longestStreakDays: 0,
+    studiedToday: false,
+  });
+
+  const yesterdayOnly: StudyEntry[] = [
+    {
+      id: 'y1',
+      date: shiftLocalDate(TODAY, -1),
+      subject: 'Physics',
+      topic: 'Waves',
+      minutes: 45,
+      confidence: 4,
+      createdAt: '2026-12-09T10:00:00Z',
+    },
+    {
+      id: 'y2',
+      date: shiftLocalDate(TODAY, -2),
+      subject: 'Math',
+      topic: 'Matrices',
+      minutes: 30,
+      confidence: 3,
+      createdAt: '2026-12-08T10:00:00Z',
+    },
+    {
+      id: 'future-ignored',
+      date: shiftLocalDate(TODAY, 1),
+      subject: 'Chemistry',
+      topic: 'Future session',
+      minutes: 60,
+      confidence: 5,
+      createdAt: '2026-12-10T10:00:00Z',
+    },
+  ];
+
+  const streak = calculateStudyStreak(yesterdayOnly, TODAY);
+  assert.equal(streak.currentStreakDays, 2);
+  assert.equal(streak.longestStreakDays, 2);
+  assert.equal(streak.studiedToday, false);
+});
+
+console.log(`\nAll ${passed} StudySprint verification tests passed.`);
