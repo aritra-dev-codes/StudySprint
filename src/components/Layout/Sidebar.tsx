@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import {
   BarChart3,
+  CalendarClock,
   ChevronLeft,
   ChevronRight,
   History,
@@ -11,6 +12,7 @@ import {
   Settings,
   Sun,
   Target,
+  Timer,
   X,
 } from 'lucide-react';
 import { NavSection } from '../../types/study';
@@ -26,6 +28,8 @@ export interface NavItemConfig {
 export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'overview', label: 'Overview', shortLabel: 'Overview', icon: LayoutDashboard },
   { id: 'sessions', label: 'Study Sessions', shortLabel: 'Log', icon: PlusCircle },
+  { id: 'focus', label: 'Focus Timer', shortLabel: 'Focus', icon: Timer },
+  { id: 'exams', label: 'Exam Countdown', shortLabel: 'Exams', icon: CalendarClock },
   { id: 'history', label: 'History', shortLabel: 'History', icon: History },
   { id: 'analytics', label: 'Analytics', shortLabel: 'Analytics', icon: BarChart3 },
   { id: 'goals', label: 'Goals', shortLabel: 'Goals', icon: Target },
@@ -33,13 +37,15 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
 ];
 
-const MOBILE_BAR_IDS: NavSection[] = ['overview', 'sessions', 'history', 'goals', 'insights'];
+const MOBILE_BAR_IDS: NavSection[] = ['overview', 'sessions', 'focus', 'exams', 'history'];
 
 interface SidebarProps {
   activeSection: NavSection;
   collapsed: boolean;
   mobileOpen: boolean;
   activeAlertCount: number;
+  examReminderCount?: number;
+  isFocusRunning?: boolean;
   resolvedTheme: 'light' | 'dark';
   onToggleTheme: () => void;
   onSelectSection: (section: NavSection) => void;
@@ -52,6 +58,8 @@ export function Sidebar({
   collapsed,
   mobileOpen,
   activeAlertCount,
+  examReminderCount = 0,
+  isFocusRunning = false,
   resolvedTheme,
   onToggleTheme,
   onSelectSection,
@@ -130,6 +138,8 @@ export function Sidebar({
             const Icon = item.icon;
             const isActive = activeSection === item.id;
             const showAlertCount = item.id === 'insights' && activeAlertCount > 0;
+            const showExamReminder = item.id === 'exams' && examReminderCount > 0;
+            const showFocusPulse = item.id === 'focus' && isFocusRunning;
 
             return (
               <button
@@ -161,6 +171,17 @@ export function Sidebar({
                     {activeAlertCount}
                   </span>
                 )}
+                {!collapsed && showExamReminder && (
+                  <span className="font-mono text-xs font-semibold tabular-nums text-[var(--ss-cyan)]">
+                    {examReminderCount}
+                  </span>
+                )}
+                {!collapsed && showFocusPulse && (
+                  <span
+                    className="h-2 w-2 rounded-full bg-[var(--ss-cyan)] animate-pulse"
+                    aria-label="Focus timer running"
+                  />
+                )}
               </button>
             );
           })}
@@ -179,13 +200,13 @@ export function Sidebar({
           >
             <span className="flex items-center gap-2.5">
               {resolvedTheme === 'dark' ? (
-                <Sun className="h-3.5 w-3.5 text-[#A3E635]" aria-hidden="true" />
+                <Sun className="h-3.5 w-3.5 text-[#22D3EE]" aria-hidden="true" />
               ) : (
                 <Moon className="h-3.5 w-3.5 text-[var(--ss-cobalt)]" aria-hidden="true" />
               )}
               {!collapsed && (
                 <span className="whitespace-nowrap">
-                  {resolvedTheme === 'dark' ? 'Light editorial' : 'Dark focus'}
+                  {resolvedTheme === 'dark' ? 'Light theme' : 'Midnight dark'}
                 </span>
               )}
             </span>
@@ -245,6 +266,8 @@ export function Sidebar({
                 const Icon = item.icon;
                 const isActive = activeSection === item.id;
                 const showAlertCount = item.id === 'insights' && activeAlertCount > 0;
+                const showExamReminder = item.id === 'exams' && examReminderCount > 0;
+                const showFocusPulse = item.id === 'focus' && isFocusRunning;
 
                 return (
                   <button
@@ -270,6 +293,17 @@ export function Sidebar({
                         {activeAlertCount}
                       </span>
                     )}
+                    {showExamReminder && (
+                      <span className="font-mono text-xs font-semibold tabular-nums text-[var(--ss-cyan)]">
+                        {examReminderCount}
+                      </span>
+                    )}
+                    {showFocusPulse && (
+                      <span
+                        className="h-2 w-2 rounded-full bg-[var(--ss-cyan)] animate-pulse"
+                        aria-label="Focus timer running"
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -283,13 +317,13 @@ export function Sidebar({
               >
                 {resolvedTheme === 'dark' ? (
                   <>
-                    <Sun className="h-3.5 w-3.5 text-[#A3E635]" aria-hidden="true" />
-                    <span>Switch to Light Editorial</span>
+                    <Sun className="h-3.5 w-3.5 text-[#22D3EE]" aria-hidden="true" />
+                    <span>Switch to Light Theme</span>
                   </>
                 ) : (
                   <>
                     <Moon className="h-3.5 w-3.5 text-[var(--ss-cobalt)]" aria-hidden="true" />
-                    <span>Switch to Dark Focus</span>
+                    <span>Switch to Midnight Dark</span>
                   </>
                 )}
               </button>

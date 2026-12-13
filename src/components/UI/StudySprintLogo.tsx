@@ -23,10 +23,10 @@ export function StudySprintLogo({ size = 32, className = '' }: StudySprintLogoPr
         aria-hidden="true"
         className={`shrink-0 ${className}`}
       >
-        <rect width="36" height="36" rx="9" fill="#0C1324" />
-        <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="8.25" stroke="rgba(148,178,255,0.28)" strokeWidth="1.5" />
-        <path d="M11 24L16.5 11H21L15.5 24H11Z" fill="#3B82F6" />
-        <path d="M19.5 24L23 15.5H26.5L23 24H19.5Z" fill="#A3E635" />
+        <rect width="36" height="36" rx="9" fill="#0C1028" />
+        <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="8.25" stroke="rgba(139,92,246,0.38)" strokeWidth="1.5" />
+        <path d="M11 24L16.5 11H21L15.5 24H11Z" fill="#8B5CF6" />
+        <path d="M19.5 24L23 15.5H26.5L23 24H19.5Z" fill="#22D3EE" />
       </svg>
     );
   }

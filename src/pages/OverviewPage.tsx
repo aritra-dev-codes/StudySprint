@@ -6,12 +6,14 @@ import {
   Pencil,
   Plus,
   Sparkles,
+  Timer,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   CONFIDENCE_LABELS,
   DailyActivityPoint,
+  ExamCountdownView,
   NavSection,
   SmartAlert,
   StudyEntry,
@@ -31,6 +33,8 @@ import {
 import { DailyActivityChart } from '../components/Charts/DailyActivityChart';
 import { GoalProgressRing } from '../components/Charts/GoalProgressRing';
 import { SubjectBarChart } from '../components/Charts/SubjectBarChart';
+import { RevisionStreakCard } from '../components/Streak/RevisionStreakCard';
+import { ExamCountdownCard } from '../components/Exams/ExamCountdownCard';
 import { EmptyState } from '../components/UI/EmptyState';
 
 interface OverviewPageProps {
@@ -45,6 +49,9 @@ interface OverviewPageProps {
   goalSummary: WeeklyGoalSummary;
   smartAlerts: SmartAlert[];
   studyStreak: StudyStreakSummary;
+  nearestExam: ExamCountdownView | null;
+  upcomingExamCountdowns: ExamCountdownView[];
+  passedExamCount: number;
   isFirstRunPromptVisible: boolean;
   onDismissFirstRun: () => void;
   onClearAllRequest: () => void;
@@ -66,6 +73,9 @@ export function OverviewPage({
   goalSummary,
   smartAlerts,
   studyStreak,
+  nearestExam,
+  upcomingExamCountdowns,
+  passedExamCount,
   isFirstRunPromptVisible,
   onDismissFirstRun,
   onClearAllRequest,
@@ -132,14 +142,24 @@ export function OverviewPage({
               </h1>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('sessions')}
-              className="ss-btn-primary inline-flex min-h-[44px] items-center gap-2 px-4 py-2 text-sm font-semibold whitespace-nowrap"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Add study session
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('focus')}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white transition hover:border-[#22D3EE]/50 hover:bg-white/[0.12] whitespace-nowrap"
+              >
+                <Timer className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
+                Focus timer
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('sessions')}
+                className="ss-btn-primary inline-flex min-h-[44px] items-center gap-2 px-4 py-2 text-sm font-semibold whitespace-nowrap"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Add study session
+              </button>
+            </div>
           </div>
 
           {/* Dominant Oversized Study-Time Metric */}
@@ -150,7 +170,7 @@ export function OverviewPage({
                 {formatMinutesToHoursMins(weeklyMinutes)}
               </p>
             </div>
-            <p className="font-mono text-sm tabular-nums text-[#A3E635]">
+            <p className="font-mono text-sm tabular-nums text-[#22D3EE]">
               {formatHoursDecimal(weeklyMinutes)} logged
             </p>
           </div>
@@ -158,29 +178,29 @@ export function OverviewPage({
           {/* Focus Intelligence Inline Strip (unboxed clean editorial columns) */}
           <dl className="grid grid-cols-2 gap-4 border-t border-white/10 pt-5 sm:grid-cols-4">
             <div>
-              <dt className="text-xs text-[#9EB0CF]">Sessions (7 days)</dt>
+              <dt className="text-xs text-[#A5B4D4]">Sessions (7 days)</dt>
               <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-white">
                 {weeklyEntries.length}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-[#9EB0CF]">Active days</dt>
+              <dt className="text-xs text-[#A5B4D4]">Active days</dt>
               <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-white">
                 {activeDaysCount}{' '}
-                <span className="text-xs font-normal text-[#9EB0CF]">/ 7</span>
+                <span className="text-xs font-normal text-[#A5B4D4]">/ 7</span>
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-[#9EB0CF]">Study streak</dt>
-              <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#A3E635]">
+              <dt className="text-xs text-[#A5B4D4]">Study streak</dt>
+              <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#22D3EE]">
                 {studyStreak.currentStreakDays}{' '}
-                <span className="text-xs font-normal text-[#9EB0CF]">
+                <span className="text-xs font-normal text-[#A5B4D4]">
                   {studyStreak.currentStreakDays === 1 ? 'day' : 'days'}
                 </span>
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-[#9EB0CF]">Avg confidence</dt>
+              <dt className="text-xs text-[#A5B4D4]">Avg confidence</dt>
               <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-white">
                 {weeklyAverageConfidence !== null ? `${weeklyAverageConfidence.toFixed(1)} / 5` : '—'}
               </dd>
@@ -189,7 +209,7 @@ export function OverviewPage({
         </article>
 
         {/* Weekly Goal Progress Glass Panel (5 cols) */}
-        <section className="ss-glass flex flex-col justify-between p-6 xl:col-span-5">
+        <section className="ss-glass ss-glow-goal flex flex-col justify-between p-6 xl:col-span-5">
           <div className="flex items-baseline justify-between gap-2 border-b border-[var(--ss-border)] pb-4">
             <div>
               <h2 className="font-editorial text-lg font-semibold text-[var(--ss-text-primary)]">
@@ -271,6 +291,19 @@ export function OverviewPage({
           </div>
         </section>
       </section>
+
+      {/* B. DEDICATED REVISION STREAK + EXAM COUNTDOWN BONUS CARDS */}
+      <RevisionStreakCard
+        streak={studyStreak}
+        onLogSession={() => onNavigate('sessions')}
+      />
+
+      <ExamCountdownCard
+        nearestExam={nearestExam}
+        upcomingCountdowns={upcomingExamCountdowns}
+        passedCount={passedExamCount}
+        onOpenExams={() => onNavigate('exams')}
+      />
 
       {/* C & D. CUSTOM ACTIVITY VISUALISATION + SUBJECT INTELLIGENCE (Asymmetric 8/4 Split) */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">

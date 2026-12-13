@@ -13,15 +13,18 @@ import {
   formatMinutesToHoursMins,
   formatShortMonthDay,
 } from '../utils/dateUtils';
+import { StudyStreakSummary } from '../utils/analytics';
 import { DailyActivityChart } from '../components/Charts/DailyActivityChart';
 import { GoalProgressRing } from '../components/Charts/GoalProgressRing';
 import { SubjectBarChart } from '../components/Charts/SubjectBarChart';
+import { RevisionStreakCard } from '../components/Streak/RevisionStreakCard';
 
 interface GoalsPageProps {
   weeklyGoalHours: number;
   goalSummary: WeeklyGoalSummary;
   weeklySubjectStats: SubjectStats[];
   dailyActivity: DailyActivityPoint[];
+  studyStreak: StudyStreakSummary;
   onUpdateGoal: (rawHours: string | number) => { ok: boolean; error?: string; hours?: number };
   onClearGoal: () => void;
   onNavigate: (section: NavSection) => void;
@@ -34,6 +37,7 @@ export function GoalsPage({
   goalSummary,
   weeklySubjectStats,
   dailyActivity,
+  studyStreak,
   onUpdateGoal,
   onClearGoal,
   onNavigate,
@@ -103,10 +107,10 @@ export function GoalsPage({
             <span
               className={`font-mono text-xs font-semibold ${
                 isGoalMet
-                  ? 'text-[#A3E635]'
+                  ? 'text-[#34D399]'
                   : goalSummary.status === 'unset'
-                    ? 'text-[#93C5FD]'
-                    : 'text-[#FBBF24]'
+                    ? 'text-[#A78BFA]'
+                    : 'text-[#22D3EE]'
               }`}
             >
               {goalSummary.status === 'unset'
@@ -131,7 +135,7 @@ export function GoalsPage({
                 <>
                   <div className="space-y-2">
                     <div className="flex items-baseline justify-between text-xs">
-                      <span className="text-[#9EB0CF]">Completion progress</span>
+                      <span className="text-[#A5B4D4]">Completion progress</span>
                       <span className="font-mono font-semibold tabular-nums text-white">
                         {goalSummary.percentage}%
                       </span>
@@ -149,8 +153,8 @@ export function GoalsPage({
                         style={{
                           width: `${goalSummary.barPercentage}%`,
                           background: isGoalMet
-                            ? 'linear-gradient(90deg, #65A30D 0%, #A3E635 100%)'
-                            : 'linear-gradient(90deg, #2563EB 0%, #60A5FA 100%)',
+                            ? 'linear-gradient(90deg, #10B981 0%, #22D3EE 100%)'
+                            : 'linear-gradient(90deg, #8B5CF6 0%, #22D3EE 100%)',
                         }}
                       />
                     </div>
@@ -158,30 +162,30 @@ export function GoalsPage({
 
                   <div className="grid grid-cols-2 gap-4 pt-1">
                     <div>
-                      <p className="text-xs text-[#9EB0CF]">Weekly target</p>
+                      <p className="text-xs text-[#A5B4D4]">Weekly target</p>
                       <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-white">
                         {formatGoalHours(goalSummary.targetHours)}{' '}
-                        <span className="font-normal text-[#9EB0CF]">
+                        <span className="font-normal text-[#A5B4D4]">
                           ({goalSummary.targetMinutes}m)
                         </span>
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs text-[#9EB0CF]">Completed</p>
+                      <p className="text-xs text-[#A5B4D4]">Completed</p>
                       <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-white">
                         {formatMinutesToHoursMins(goalSummary.completedMinutes)}{' '}
-                        <span className="font-normal text-[#9EB0CF]">
+                        <span className="font-normal text-[#A5B4D4]">
                           ({formatHoursDecimal(goalSummary.completedMinutes)})
                         </span>
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs text-[#9EB0CF]">
+                      <p className="text-xs text-[#A5B4D4]">
                         {goalSummary.status === 'exceeded' ? 'Ahead of target' : 'Remaining'}
                       </p>
                       <p
                         className={`mt-1 font-mono text-sm font-semibold tabular-nums ${
-                          goalSummary.status === 'exceeded' ? 'text-[#A3E635]' : 'text-white'
+                          goalSummary.status === 'exceeded' ? 'text-[#34D399]' : 'text-white'
                         }`}
                       >
                         {goalSummary.status === 'exceeded'
@@ -190,7 +194,7 @@ export function GoalsPage({
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs text-[#9EB0CF]">7-day daily average</p>
+                      <p className="text-xs text-[#A5B4D4]">7-day daily average</p>
                       <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-white">
                         {formatMinutesToHoursMins(dailyAverageMinutes)} / day
                       </p>
@@ -303,6 +307,13 @@ export function GoalsPage({
           </form>
         </section>
       </div>
+
+      {/* Revision Streak alongside Weekly Goal */}
+      <RevisionStreakCard
+        streak={studyStreak}
+        onLogSession={() => onNavigate('sessions')}
+        compact
+      />
 
       {/* Supporting Weekly Charts */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">

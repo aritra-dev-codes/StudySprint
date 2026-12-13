@@ -21,6 +21,7 @@ interface StudySessionsPageProps {
   subjectSuggestions: string[];
   allKnownSubjects: string[];
   prefillSubject?: string;
+  prefillMinutes?: number;
   goalSummary: WeeklyGoalSummary;
   onAddEntry: (input: StudyEntryInput) => { ok: boolean; errors?: ValidationErrors };
   onNavigate: (section: NavSection) => void;
@@ -32,6 +33,7 @@ export function StudySessionsPage({
   subjectSuggestions,
   allKnownSubjects,
   prefillSubject,
+  prefillMinutes,
   goalSummary,
   onAddEntry,
   onNavigate,
@@ -64,6 +66,14 @@ export function StudySessionsPage({
             <p className="mt-0.5 text-xs text-[var(--ss-text-muted)]">
               Demo application — use fictional study data only. Fields marked with * are required.
             </p>
+            {prefillMinutes && prefillMinutes > 0 && (
+              <p
+                role="status"
+                className="mt-3 rounded-xl border border-[var(--ss-cyan)]/35 bg-[var(--ss-cyan-soft)] px-3.5 py-2 text-xs text-[var(--ss-text-primary)]"
+              >
+                Prefilled <strong className="font-mono">{prefillMinutes} minutes</strong> from your completed Focus Timer block. Add your subject, topic, and confidence rating to save it to history.
+              </p>
+            )}
           </div>
 
           <StudyEntryForm
@@ -71,6 +81,7 @@ export function StudySessionsPage({
             allKnownSubjects={allKnownSubjects}
             todayStr={todayStr}
             prefillSubject={prefillSubject}
+            prefillMinutes={prefillMinutes}
             submitLabel="Save study session"
             idPrefix="add-session"
             onSubmit={onAddEntry}
@@ -84,7 +95,7 @@ export function StudySessionsPage({
               <h2 className="font-editorial text-lg font-semibold text-white">
                 Today&apos;s focus sheet
               </h2>
-              <Clock className="h-4 w-4 text-[#A3E635]" aria-hidden="true" />
+              <Clock className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
             </div>
 
             <div className="mt-5 grid grid-cols-2 gap-4 border-b border-white/10 pb-5">
@@ -129,8 +140,8 @@ export function StudySessionsPage({
                     width: `${goalSummary.barPercentage}%`,
                     background:
                       goalSummary.status === 'achieved' || goalSummary.status === 'exceeded'
-                        ? 'linear-gradient(90deg, #A3E635 0%, #22C55E 100%)'
-                        : 'linear-gradient(90deg, #3B82F6 0%, #60A5FA 100%)',
+                        ? 'linear-gradient(90deg, #10B981 0%, #22D3EE 100%)'
+                        : 'linear-gradient(90deg, #8B5CF6 0%, #22D3EE 100%)',
                   }}
                 />
               </div>

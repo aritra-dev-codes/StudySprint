@@ -53,12 +53,13 @@ export function GoalProgressRing({
       >
         <defs>
           <linearGradient id={`ring-cobalt-${gradId}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#60A5FA" />
-            <stop offset="100%" stopColor="#2563EB" />
+            <stop offset="0%" stopColor="#A78BFA" />
+            <stop offset="52%" stopColor="#8B5CF6" />
+            <stop offset="100%" stopColor="#22D3EE" />
           </linearGradient>
           <linearGradient id={`ring-lime-${gradId}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#A3E635" />
-            <stop offset="100%" stopColor="#22C55E" />
+            <stop offset="0%" stopColor="#34D399" />
+            <stop offset="100%" stopColor="#22D3EE" />
           </linearGradient>
         </defs>
         <circle
@@ -79,6 +80,11 @@ export function GoalProgressRing({
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={dashOffset}
+          style={
+            summary.status !== 'unset' && summary.barPercentage > 0
+              ? { filter: 'drop-shadow(0 0 6px rgba(139, 92, 246, 0.42))' }
+              : undefined
+          }
           className="transition-all duration-500"
         />
       </svg>

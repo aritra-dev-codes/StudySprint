@@ -1,6 +1,7 @@
-import { Bell, Menu, Moon, Plus, Search, Sun } from 'lucide-react';
-import { NavSection } from '../../types/study';
+import { Bell, Menu, Moon, Plus, Search, Sun, Timer } from 'lucide-react';
+import { FocusTimerState, NavSection } from '../../types/study';
 import { formatDisplayDate } from '../../utils/dateUtils';
+import { formatCountdownMs } from '../../utils/focusTimer';
 import { StudySprintLogo } from '../UI/StudySprintLogo';
 import { NAV_ITEMS } from './Sidebar';
 
@@ -9,10 +10,12 @@ interface TopBarProps {
   todayStr: string;
   activeAlertCount: number;
   resolvedTheme: 'light' | 'dark';
+  focusTimerState?: FocusTimerState;
   onToggleTheme: () => void;
   onOpenMobileNav: () => void;
   onOpenSearch: () => void;
   onOpenInsights: () => void;
+  onOpenFocusTimer?: () => void;
   onAddSession: () => void;
 }
 
@@ -21,14 +24,22 @@ export function TopBar({
   todayStr,
   activeAlertCount,
   resolvedTheme,
+  focusTimerState,
   onToggleTheme,
   onOpenMobileNav,
   onOpenSearch,
   onOpenInsights,
+  onOpenFocusTimer,
   onAddSession,
 }: TopBarProps) {
   const currentNav = NAV_ITEMS.find((item) => item.id === activeSection);
   const pageTitle = currentNav?.label ?? 'Overview';
+
+  const showLiveTimerChip =
+    Boolean(focusTimerState) &&
+    Boolean(onOpenFocusTimer) &&
+    activeSection !== 'focus' &&
+    (focusTimerState?.status === 'running' || focusTimerState?.status === 'paused');
 
   return (
     <header className="ss-glass-nav sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-[var(--ss-border)] px-3 sm:gap-3 sm:px-6 lg:px-8">
@@ -62,8 +73,23 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Right: Search shortcut, Insights indicator, Theme switch (mobile), and Primary CTA */}
+      {/* Right: Live Timer Chip, Search shortcut, Insights indicator, Theme switch (mobile), and Primary CTA */}
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        {showLiveTimerChip && focusTimerState && onOpenFocusTimer && (
+          <button
+            type="button"
+            onClick={onOpenFocusTimer}
+            aria-label={`Return to ${focusTimerState.status} focus timer (${formatCountdownMs(focusTimerState.remainingMs)} remaining)`}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--ss-cyan)]/45 bg-[var(--ss-cyan-soft)] px-2.5 py-1.5 font-mono text-xs font-semibold tabular-nums text-[var(--ss-cyan)] transition hover:border-[var(--ss-cyan)] sm:px-3 whitespace-nowrap"
+          >
+            <Timer
+              className={`h-3.5 w-3.5 ${focusTimerState.status === 'running' ? 'animate-pulse' : ''}`}
+              aria-hidden="true"
+            />
+            <span>{formatCountdownMs(focusTimerState.remainingMs)}</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onOpenSearch}
@@ -96,7 +122,7 @@ export function TopBar({
           className="ss-btn-secondary inline-flex min-h-[38px] min-w-[38px] items-center justify-center lg:hidden"
         >
           {resolvedTheme === 'dark' ? (
-            <Sun className="h-3.5 w-3.5 text-[#A3E635]" aria-hidden="true" />
+            <Sun className="h-3.5 w-3.5 text-[#22D3EE]" aria-hidden="true" />
           ) : (
             <Moon className="h-3.5 w-3.5 text-[var(--ss-cobalt)]" aria-hidden="true" />
           )}

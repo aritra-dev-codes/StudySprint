@@ -16,6 +16,7 @@ interface StudyEntryFormProps {
     confidence: ConfidenceLevel;
   };
   prefillSubject?: string;
+  prefillMinutes?: number;
   submitLabel?: string;
   onSubmit: (input: StudyEntryInput) => { ok: boolean; errors?: ValidationErrors };
   onCancel?: () => void;
@@ -30,6 +31,7 @@ export function StudyEntryForm({
   todayStr,
   initialValues,
   prefillSubject,
+  prefillMinutes,
   submitLabel = 'Save study session',
   onSubmit,
   onCancel,
@@ -39,7 +41,11 @@ export function StudyEntryForm({
   const [subject, setSubject] = useState<string>(initialValues?.subject ?? prefillSubject ?? '');
   const [topic, setTopic] = useState<string>(initialValues?.topic ?? '');
   const [minutes, setMinutes] = useState<string>(
-    initialValues ? String(initialValues.minutes) : '',
+    initialValues
+      ? String(initialValues.minutes)
+      : prefillMinutes
+        ? String(prefillMinutes)
+        : '',
   );
   const [confidence, setConfidence] = useState<ConfidenceLevel>(initialValues?.confidence ?? 3);
   const [errors, setErrors] = useState<ValidationErrors>({});
@@ -57,6 +63,13 @@ export function StudyEntryForm({
       setSubject(prefillSubject);
     }
   }, [initialValues, prefillSubject]);
+
+  useEffect(() => {
+    if (!initialValues && prefillMinutes && prefillMinutes > 0) {
+      setMinutes(String(prefillMinutes));
+      setDate(todayStr);
+    }
+  }, [initialValues, prefillMinutes, todayStr]);
 
   const clearFieldError = (field: keyof ValidationErrors) => {
     if (errors[field]) {

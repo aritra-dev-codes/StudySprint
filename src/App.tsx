@@ -1,8 +1,18 @@
 import { useCallback, useState } from 'react';
 import { AlertCircle, X } from 'lucide-react';
-import { NavSection, StudyEntry, StudyEntryInput, ToastMessage } from './types/study';
+import {
+  ExamInput,
+  ExamItem,
+  NavSection,
+  StudyEntry,
+  StudyEntryInput,
+  ToastMessage,
+} from './types/study';
 import { useStudyData } from './hooks/useStudyData';
 import { useAppearance } from './hooks/useAppearance';
+import { useFocusTimer } from './hooks/useFocusTimer';
+import { useExams } from './hooks/useExams';
+import { FOCUS_MODE_META } from './utils/focusTimer';
 import { OpeningExperience } from './components/Onboarding/OpeningExperience';
 import { Sidebar } from './components/Layout/Sidebar';
 import { TopBar } from './components/Layout/TopBar';
@@ -11,6 +21,8 @@ import { ConfirmModal } from './components/UI/ConfirmModal';
 import { EditEntryModal } from './components/Sessions/EditEntryModal';
 import { OverviewPage } from './pages/OverviewPage';
 import { StudySessionsPage } from './pages/StudySessionsPage';
+import { FocusTimerPage } from './pages/FocusTimerPage';
+import { ExamsPage } from './pages/ExamsPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { GoalsPage } from './pages/GoalsPage';
@@ -19,6 +31,7 @@ import { SettingsPage } from './pages/SettingsPage';
 
 type ConfirmDialogState =
   | { type: 'delete-entry'; entry: StudyEntry }
+  | { type: 'delete-exam'; exam: ExamItem }
   | { type: 'reset-demo' }
   | { type: 'clear-all' }
   | null;
@@ -31,6 +44,7 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [prefillSubject, setPrefillSubject] = useState<string | undefined>(undefined);
+  const [prefillMinutes, setPrefillMinutes] = useState<number | undefined>(undefined);
   const [focusSearchToken, setFocusSearchToken] = useState(0);
 
   const [editingEntry, setEditingEntry] = useState<StudyEntry | null>(null);
@@ -52,15 +66,52 @@ export default function App() {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const handleNavigate = useCallback((section: NavSection, subjectForSession?: string) => {
-    setActiveSection(section);
-    setPrefillSubject(section === 'sessions' ? subjectForSession : undefined);
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
-  }, []);
+  const focusTimer = useFocusTimer({
+    onComplete: (mode, completedFocusMinutes) => {
+      if (mode === 'focus' && completedFocusMinutes) {
+        pushToast(
+          'success',
+          `Focus session complete (${completedFocusMinutes} min)`,
+          'Open Focus Timer if you want to log this session into your study history.',
+        );
+      } else {
+        pushToast(
+          'info',
+          `${FOCUS_MODE_META[mode].label} complete`,
+          'Ready to begin your next focus block.',
+        );
+      }
+    },
+  });
+
+  const exams = useExams(study.todayStr, study.allKnownSubjects);
+
+  const handleNavigate = useCallback(
+    (section: NavSection, subjectForSession?: string, minutesForSession?: number) => {
+      setActiveSection(section);
+      setPrefillSubject(section === 'sessions' ? subjectForSession : undefined);
+      setPrefillMinutes(section === 'sessions' ? minutesForSession : undefined);
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+    },
+    [],
+  );
+
+  const handleRecordCompletedFocus = useCallback(
+    (minutes: number) => {
+      focusTimer.dismissCompletion();
+      handleNavigate('sessions', undefined, minutes);
+      pushToast(
+        'info',
+        `${minutes} minutes prefilled`,
+        'Select your subject, topic, and confidence rating to save this study session.',
+      );
+    },
+    [focusTimer, handleNavigate, pushToast],
+  );
 
   const handleOpenSearch = useCallback(() => {
     setActiveSection('history');
@@ -74,6 +125,7 @@ export default function App() {
         return result;
       }
       setPrefillSubject(undefined);
+      setPrefillMinutes(undefined);
       pushToast(
         'success',
         'Study session saved',
@@ -98,6 +150,36 @@ export default function App() {
       return result;
     },
     [pushToast, study],
+  );
+
+  const handleAddExam = useCallback(
+    (input: ExamInput) => {
+      const result = exams.addExam(input);
+      if (result.ok && result.exam) {
+        pushToast(
+          'success',
+          'Exam added to countdown',
+          `${result.exam.name} (${result.exam.subject}) scheduled for ${result.exam.date}.`,
+        );
+      }
+      return result;
+    },
+    [exams, pushToast],
+  );
+
+  const handleUpdateExam = useCallback(
+    (id: string, input: ExamInput) => {
+      const result = exams.updateExam(id, input);
+      if (result.ok && result.exam) {
+        pushToast(
+          'success',
+          'Exam updated',
+          `${result.exam.name} (${result.exam.subject}) has been saved.`,
+        );
+      }
+      return result;
+    },
+    [exams, pushToast],
   );
 
   const handleUpdateGoal = useCallback(
@@ -174,6 +256,16 @@ export default function App() {
           `Removed ${entry.subject} · ${entry.topic} from history.`,
         );
       }
+    } else if (confirmDialog.type === 'delete-exam') {
+      const { exam } = confirmDialog;
+      const deleted = exams.deleteExam(exam.id);
+      if (deleted) {
+        pushToast(
+          'success',
+          'Exam removed',
+          `Deleted ${exam.name} (${exam.subject}) from your countdown list.`,
+        );
+      }
     } else if (confirmDialog.type === 'reset-demo') {
       const count = study.resetDemoData();
       pushToast(
@@ -187,7 +279,7 @@ export default function App() {
     }
 
     setConfirmDialog(null);
-  }, [confirmDialog, pushToast, study]);
+  }, [confirmDialog, exams, pushToast, study]);
 
   const activeAlertCount = study.smartAlerts.filter(
     (alert) => alert.priority === 'high' || alert.priority === 'medium',
@@ -200,6 +292,7 @@ export default function App() {
         goalSummary={study.goalSummary}
         dailyActivity={study.dailyActivity}
         weeklySubjectStats={study.weeklySubjectStats}
+        studyStreak={study.studyStreak}
         entryCount={study.entries.length}
         activeReminderCount={activeAlertCount}
         onEnterWorkspace={appearance.completeOpening}
@@ -226,6 +319,8 @@ export default function App() {
         collapsed={sidebarCollapsed}
         mobileOpen={mobileNavOpen}
         activeAlertCount={activeAlertCount}
+        examReminderCount={exams.activeReminderCount}
+        isFocusRunning={focusTimer.timerState.status === 'running'}
         resolvedTheme={appearance.resolvedTheme}
         onSelectSection={(section) => handleNavigate(section)}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
@@ -239,9 +334,11 @@ export default function App() {
           todayStr={study.todayStr}
           activeAlertCount={activeAlertCount}
           resolvedTheme={appearance.resolvedTheme}
+          focusTimerState={focusTimer.timerState}
           onOpenMobileNav={() => setMobileNavOpen(true)}
           onOpenSearch={handleOpenSearch}
           onOpenInsights={() => handleNavigate('insights')}
+          onOpenFocusTimer={() => handleNavigate('focus')}
           onAddSession={() => handleNavigate('sessions')}
           onToggleTheme={appearance.cycleThemeQuick}
         />
@@ -301,6 +398,9 @@ export default function App() {
               goalSummary={study.goalSummary}
               smartAlerts={study.smartAlerts}
               studyStreak={study.studyStreak}
+              nearestExam={exams.nearestExam}
+              upcomingExamCountdowns={exams.upcomingCountdowns}
+              passedExamCount={exams.passedCountdowns.length}
               isFirstRunPromptVisible={study.isFirstRunPromptVisible}
               onDismissFirstRun={study.dismissFirstRunBanner}
               onClearAllRequest={() => setConfirmDialog({ type: 'clear-all' })}
@@ -318,9 +418,46 @@ export default function App() {
               subjectSuggestions={study.settings.subjectSuggestions}
               allKnownSubjects={study.allKnownSubjects}
               prefillSubject={prefillSubject}
+              prefillMinutes={prefillMinutes}
               goalSummary={study.goalSummary}
               onAddEntry={handleAddEntry}
               onNavigate={(section) => handleNavigate(section)}
+            />
+          )}
+
+          {activeSection === 'focus' && (
+            <FocusTimerPage
+              settings={focusTimer.settings}
+              timerState={focusTimer.timerState}
+              onStart={focusTimer.start}
+              onPause={focusTimer.pause}
+              onResume={focusTimer.resume}
+              onReset={focusTimer.reset}
+              onSelectMode={focusTimer.selectMode}
+              onToggleSound={focusTimer.toggleSound}
+              onUpdateSettings={focusTimer.updateSettings}
+              onResetDefaultSettings={focusTimer.resetDefaultSettings}
+              onRecordCompletedFocus={handleRecordCompletedFocus}
+              onDismissCompletion={focusTimer.dismissCompletion}
+            />
+          )}
+
+          {activeSection === 'exams' && (
+            <ExamsPage
+              todayStr={study.todayStr}
+              subjectOptions={study.allKnownSubjects}
+              upcomingCountdowns={exams.upcomingCountdowns}
+              passedCountdowns={exams.passedCountdowns}
+              nearestExam={exams.nearestExam}
+              storageNotice={exams.storageNotice}
+              onAddExam={handleAddExam}
+              onUpdateExam={handleUpdateExam}
+              onRequestDeleteExam={(exam) => setConfirmDialog({ type: 'delete-exam', exam })}
+              onResetSampleExams={() => {
+                exams.resetSampleExams();
+                pushToast('info', 'Sample exams loaded', 'Fictional upcoming exams added to your schedule.');
+              }}
+              onLogRevisionForSubject={(subject) => handleNavigate('sessions', subject)}
             />
           )}
 
@@ -354,6 +491,7 @@ export default function App() {
               goalSummary={study.goalSummary}
               weeklySubjectStats={study.weeklySubjectStats}
               dailyActivity={study.dailyActivity}
+              studyStreak={study.studyStreak}
               onUpdateGoal={handleUpdateGoal}
               onClearGoal={handleClearGoal}
               onNavigate={(section) => handleNavigate(section)}
@@ -408,29 +546,35 @@ export default function App() {
         onClose={() => setEditingEntry(null)}
       />
 
-      {/* Confirmation Dialogs (Delete, Reset Demo, Clear All) */}
+      {/* Confirmation Dialogs (Delete Study Entry, Delete Exam, Reset Demo, Clear All) */}
       <ConfirmModal
         isOpen={confirmDialog !== null}
         title={
           confirmDialog?.type === 'delete-entry'
             ? 'Delete study session?'
-            : confirmDialog?.type === 'reset-demo'
-              ? 'Reset fictional demonstration data?'
-              : 'Clear all saved study records?'
+            : confirmDialog?.type === 'delete-exam'
+              ? 'Delete exam countdown?'
+              : confirmDialog?.type === 'reset-demo'
+                ? 'Reset fictional demonstration data?'
+                : 'Clear all saved study records?'
         }
         description={
           confirmDialog?.type === 'delete-entry'
             ? `This will permanently remove "${confirmDialog.entry.subject} — ${confirmDialog.entry.topic}" (${confirmDialog.entry.minutes} minutes on ${confirmDialog.entry.date}) from your browser storage.`
-            : confirmDialog?.type === 'reset-demo'
-              ? 'This will replace your current records and settings with the default fictional demonstration study sessions and a 10-hour weekly goal.'
-              : 'This will remove every study session currently stored in your browser. Your weekly goal setting will stay intact.'
+            : confirmDialog?.type === 'delete-exam'
+              ? `This will permanently remove "${confirmDialog.exam.name}" (${confirmDialog.exam.subject} on ${confirmDialog.exam.date}) from your exam countdown list.`
+              : confirmDialog?.type === 'reset-demo'
+                ? 'This will replace your current records and settings with the default fictional demonstration study sessions and a 10-hour weekly goal.'
+                : 'This will remove every study session currently stored in your browser. Your weekly goal setting will stay intact.'
         }
         confirmLabel={
           confirmDialog?.type === 'delete-entry'
             ? 'Delete session'
-            : confirmDialog?.type === 'reset-demo'
-              ? 'Reset demo data'
-              : 'Clear all records'
+            : confirmDialog?.type === 'delete-exam'
+              ? 'Delete exam'
+              : confirmDialog?.type === 'reset-demo'
+                ? 'Reset demo data'
+                : 'Clear all records'
         }
         onConfirm={handleConfirmAction}
         onCancel={() => setConfirmDialog(null)}

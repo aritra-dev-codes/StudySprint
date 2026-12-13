@@ -9,13 +9,13 @@ interface SubjectBarChartProps {
 }
 
 const BAR_COLORS = [
-  '#2563EB', // Electric Cobalt
-  '#84CC16', // Editorial Lime
-  '#C45A3B', // Muted Clay
-  '#0EA5E9', // Sky Blue
+  '#8B5CF6', // Electric Violet
+  '#22D3EE', // Electric Cyan
   '#6366F1', // Deep Indigo
-  '#14B8A6', // Mineral Teal
-  '#D97706', // Warm Ochre
+  '#34D399', // Mint Emerald
+  '#38BDF8', // Sky Cyan
+  '#C084FC', // Soft Orchid
+  '#FBBF24', // Warm Amber
 ];
 
 export function SubjectBarChart({

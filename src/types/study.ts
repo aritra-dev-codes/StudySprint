@@ -3,6 +3,8 @@ export type ConfidenceLevel = 1 | 2 | 3 | 4 | 5;
 export type NavSection =
   | 'overview'
   | 'sessions'
+  | 'focus'
+  | 'exams'
   | 'history'
   | 'analytics'
   | 'goals'
@@ -116,6 +118,70 @@ export interface ToastMessage {
   type: 'success' | 'error' | 'info';
   title: string;
   description?: string;
+}
+
+/* ==========================================================================
+   BONUS 2: FOCUS TIMER TYPES (Separate from verified StudyEntry history)
+   ========================================================================== */
+export type FocusTimerMode = 'focus' | 'shortBreak' | 'longBreak';
+export type FocusTimerStatus = 'idle' | 'running' | 'paused' | 'completed';
+
+export interface FocusTimerSettings {
+  focusMinutes: number;
+  shortBreakMinutes: number;
+  longBreakMinutes: number;
+  soundEnabled: boolean;
+}
+
+export interface FocusTimerState {
+  mode: FocusTimerMode;
+  status: FocusTimerStatus;
+  totalDurationMs: number;
+  remainingMs: number;
+  endTimestampMs: number | null;
+  completedFocusMinutes: number | null;
+  completedAt: string | null;
+}
+
+/* ==========================================================================
+   BONUS 3: EXAM COUNTDOWN TYPES (Separate from StudyEntry history)
+   ========================================================================== */
+export interface ExamItem {
+  id: string;
+  name: string;
+  subject: string;
+  date: string; // YYYY-MM-DD local calendar date
+  reminderDaysBefore: number;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
+  isSample?: boolean;
+}
+
+export interface ExamInput {
+  name: string;
+  subject: string;
+  date: string;
+  reminderDaysBefore: string | number;
+  notes?: string;
+}
+
+export interface ExamValidationErrors {
+  name?: string;
+  subject?: string;
+  date?: string;
+  reminderDaysBefore?: string;
+  notes?: string;
+}
+
+export type ExamCountdownStatus = 'today' | 'reminder' | 'upcoming' | 'passed';
+
+export interface ExamCountdownView {
+  exam: ExamItem;
+  daysRemaining: number; // 0 = today, >0 = upcoming, <0 = passed
+  status: ExamCountdownStatus;
+  statusLabel: string;
+  urgencyMessage: string;
 }
 
 export const DEFAULT_SUBJECT_SUGGESTIONS: string[] = [

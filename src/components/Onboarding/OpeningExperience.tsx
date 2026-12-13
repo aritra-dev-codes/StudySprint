@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ArrowRight, BarChart3, Clock, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, BarChart3, Clock, Flame, ShieldCheck, Sparkles } from 'lucide-react';
 import { DailyActivityPoint, SubjectStats, WeeklyGoalSummary } from '../../types/study';
+import { StudyStreakSummary } from '../../utils/analytics';
 import {
   formatGoalHours,
   formatMinutesToHoursMins,
@@ -12,6 +13,7 @@ interface OpeningExperienceProps {
   goalSummary: WeeklyGoalSummary;
   dailyActivity: DailyActivityPoint[];
   weeklySubjectStats: SubjectStats[];
+  studyStreak: StudyStreakSummary;
   entryCount: number;
   activeReminderCount: number;
   onEnterWorkspace: () => void;
@@ -22,6 +24,7 @@ export function OpeningExperience({
   goalSummary,
   dailyActivity,
   weeklySubjectStats,
+  studyStreak,
   entryCount,
   activeReminderCount,
   onEnterWorkspace,
@@ -42,17 +45,17 @@ export function OpeningExperience({
 
   return (
     <div
-      className={`relative min-h-screen w-full overflow-hidden bg-[#070B14] text-[#F8FAFC] transition-all duration-200 ${
+      className={`relative min-h-screen w-full overflow-hidden bg-[#060916] text-[#F8FAFC] transition-all duration-200 ${
         exiting ? 'scale-[1.01] opacity-0' : 'opacity-100'
       }`}
     >
-      {/* Layered soft radial light fields & subtle atmospheric depth */}
+      {/* Layered Midnight-Purple, Electric Violet & Cyan atmospheric light fields */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0"
         style={{
           backgroundImage:
-            'radial-gradient(ellipse 62% 52% at 14% 12%, rgba(37, 99, 235, 0.30), transparent 64%), radial-gradient(ellipse 48% 42% at 88% 18%, rgba(163, 230, 53, 0.14), transparent 62%), radial-gradient(ellipse 52% 46% at 72% 94%, rgba(224, 122, 95, 0.12), transparent 66%)',
+            'radial-gradient(ellipse 62% 52% at 14% 10%, rgba(124, 58, 237, 0.34), transparent 64%), radial-gradient(ellipse 48% 44% at 88% 16%, rgba(6, 182, 212, 0.22), transparent 62%), radial-gradient(ellipse 54% 46% at 68% 96%, rgba(79, 70, 229, 0.20), transparent 66%)',
         }}
       />
       <div className="ss-grain" aria-hidden="true" />
@@ -69,7 +72,7 @@ export function OpeningExperience({
         <button
           type="button"
           onClick={() => handleEnter(onEnterWorkspace)}
-          className="min-h-[40px] rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-medium text-[#CBD5E1] transition-colors hover:border-white/25 hover:bg-white/[0.12] hover:text-white whitespace-nowrap"
+          className="min-h-[40px] rounded-xl border border-violet-300/20 bg-white/[0.06] px-4 py-2 text-xs font-medium text-[#CBD5E1] transition-colors hover:border-cyan-300/35 hover:bg-white/[0.11] hover:text-white whitespace-nowrap"
         >
           Skip intro
         </button>
@@ -80,14 +83,14 @@ export function OpeningExperience({
         {/* Left: Editorial Manifesto & Primary CTA */}
         <div className="space-y-7 lg:col-span-6">
           <div className="ss-animate-stagger-1 space-y-4">
-            <p className="font-mono text-xs tracking-wide text-[#A3E635]">
+            <p className="font-mono text-xs tracking-wide text-[#22D3EE]">
               Browser-local study intelligence · No account required
             </p>
             <h1 className="font-editorial text-4xl font-semibold leading-[1.06] tracking-tight text-white sm:text-5xl lg:text-[3.75rem]">
               Make every hour count.
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-[#B6C5DC] sm:text-lg">
-              Record study sessions in seconds, measure rolling seven-day focus against your weekly goal, and spot neglected subjects before exam week arrives.
+              Record study sessions in seconds, build your daily revision streak, measure rolling seven-day focus against your goal, and spot neglected subjects early.
             </p>
           </div>
 
@@ -96,7 +99,7 @@ export function OpeningExperience({
             <button
               type="button"
               onClick={() => handleEnter(onEnterWorkspace)}
-              className="inline-flex min-h-[50px] items-center justify-center gap-2.5 rounded-xl bg-[#2563EB] px-6 py-3 text-sm font-semibold text-white shadow-[0_14px_34px_-10px_rgba(37,99,235,0.65)] transition-all duration-150 hover:-translate-y-0.5 hover:bg-[#3B82F6] active:scale-[0.985] whitespace-nowrap"
+              className="ss-btn-primary inline-flex min-h-[50px] items-center justify-center gap-2.5 px-6 py-3 text-sm font-semibold whitespace-nowrap"
             >
               <span>Enter your workspace</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -105,31 +108,31 @@ export function OpeningExperience({
             <button
               type="button"
               onClick={() => handleEnter(onExploreFreshOrSample)}
-              className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-5 py-3 text-sm font-medium text-[#E2E8F0] backdrop-blur-md transition-all duration-150 hover:border-white/25 hover:bg-white/[0.11] hover:text-white whitespace-nowrap"
+              className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-xl border border-violet-300/20 bg-white/[0.06] px-5 py-3 text-sm font-medium text-[#E2E8F0] backdrop-blur-md transition-all duration-150 hover:border-cyan-300/35 hover:bg-white/[0.11] hover:text-white whitespace-nowrap"
             >
-              <Sparkles className="h-4 w-4 text-[#A3E635]" aria-hidden="true" />
+              <Sparkles className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
               <span>{entryCount > 0 ? 'Start with a clean slate' : 'Explore with sample data'}</span>
             </button>
           </div>
 
-          {/* Honest, clean capability summary (unboxed editorial metadata) */}
-          <div className="ss-animate-stagger-3 grid grid-cols-1 gap-4 border-t border-white/10 pt-6 text-xs text-[#9EB0CF] sm:grid-cols-3">
+          {/* Honest capability summary */}
+          <div className="ss-animate-stagger-3 grid grid-cols-1 gap-4 border-t border-white/10 pt-6 text-xs text-[#A5B4D4] sm:grid-cols-3">
             <div className="flex items-start gap-2.5">
-              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#60A5FA]" aria-hidden="true" />
+              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#A78BFA]" aria-hidden="true" />
               <div>
                 <p className="font-semibold text-white">Rolling 7-day math</p>
                 <p className="mt-0.5 leading-relaxed">Today plus the six prior local calendar days.</p>
               </div>
             </div>
             <div className="flex items-start gap-2.5">
-              <BarChart3 className="mt-0.5 h-4 w-4 shrink-0 text-[#A3E635]" aria-hidden="true" />
+              <BarChart3 className="mt-0.5 h-4 w-4 shrink-0 text-[#22D3EE]" aria-hidden="true" />
               <div>
-                <p className="font-semibold text-white">Rule-based reminders</p>
-                <p className="mt-0.5 leading-relaxed">Flags subjects unstudied for 3+ days automatically.</p>
+                <p className="font-semibold text-white">Streaks &amp; reminders</p>
+                <p className="mt-0.5 leading-relaxed">Live daily streak plus 3-day revision alerts.</p>
               </div>
             </div>
             <div className="flex items-start gap-2.5">
-              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#E07A5F]" aria-hidden="true" />
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#34D399]" aria-hidden="true" />
               <div>
                 <p className="font-semibold text-white">Private in-browser</p>
                 <p className="mt-0.5 leading-relaxed">Saved in browser localStorage. Fictional demo data.</p>
@@ -138,38 +141,45 @@ export function OpeningExperience({
           </div>
         </div>
 
-        {/* Right: Refined Frosted-Glass Live Preview of Weekly Study Progress */}
+        {/* Right: Refined Frosted-Glass Live Preview of Weekly Study Progress + Streak */}
         <div className="ss-animate-stagger-4 lg:col-span-6">
-          <div className="relative rounded-[26px] border border-white/15 bg-[#0F172A]/75 p-6 shadow-[0_32px_80px_-20px_rgba(0,0,0,0.75)] backdrop-blur-xl sm:p-7">
+          <div className="relative rounded-[26px] border border-violet-400/25 bg-[#0F142E]/78 p-6 shadow-[0_32px_80px_-20px_rgba(0,0,0,0.82),0_0_46px_-22px_rgba(124,58,237,0.45)] backdrop-blur-xl sm:p-7">
             <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-5">
               <div>
-                <p className="font-mono text-xs text-[#94A3B8]">
+                <p className="font-mono text-xs text-[#A5B4D4]">
                   Live workspace preview · {windowLabel}
                 </p>
                 <p className="mt-2 font-mono text-4xl font-semibold tabular-nums tracking-tight text-white sm:text-5xl">
                   {formatMinutesToHoursMins(goalSummary.completedMinutes)}
                 </p>
-                <p className="mt-1 text-xs text-[#9EB0CF] tabular-nums">
+                <p className="mt-1 text-xs text-[#A5B4D4] tabular-nums">
                   {goalSummary.status === 'unset'
                     ? 'Set a weekly target inside your workspace'
                     : `${goalSummary.percentage}% of ${formatGoalHours(goalSummary.targetHours)} weekly goal · ${activeDays}/7 active days`}
                 </p>
               </div>
 
-              <StudySprintLogo size={48} className="hidden sm:block" />
+              <div className="flex flex-col items-end gap-2">
+                <StudySprintLogo size={46} className="hidden sm:block" />
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums text-[#22D3EE]">
+                  <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+                  {studyStreak.currentStreakDays}{' '}
+                  {studyStreak.currentStreakDays === 1 ? 'day' : 'days'} streak
+                </span>
+              </div>
             </div>
 
             {/* Live 7-day bar silhouette */}
             <div className="mt-6">
-              <div className="mb-3 flex items-center justify-between text-xs text-[#9EB0CF]">
+              <div className="mb-3 flex items-center justify-between text-xs text-[#A5B4D4]">
                 <span>7-day study rhythm</span>
-                <span className="font-mono tabular-nums text-[#A3E635]">
+                <span className="font-mono tabular-nums text-[#A78BFA]">
                   {activeReminderCount} active {activeReminderCount === 1 ? 'reminder' : 'reminders'}
                 </span>
               </div>
 
               <div
-                className="grid h-36 grid-cols-7 items-end gap-2.5 rounded-2xl border border-white/10 bg-[#070B14]/65 px-3.5 pb-3 pt-5"
+                className="grid h-36 grid-cols-7 items-end gap-2.5 rounded-2xl border border-violet-300/15 bg-[#060916]/70 px-3.5 pb-3 pt-5"
                 aria-label="Preview of seven-day daily study activity"
               >
                 {dailyActivity.map((day) => {
@@ -186,16 +196,16 @@ export function OpeningExperience({
                             height: `${pct}%`,
                             background:
                               day.totalMinutes === 0
-                                ? 'rgba(148, 163, 184, 0.16)'
+                                ? 'rgba(167, 139, 250, 0.16)'
                                 : day.isToday
-                                  ? 'linear-gradient(180deg, #A3E635 0%, #3B82F6 100%)'
-                                  : 'linear-gradient(180deg, #60A5FA 0%, #1D4ED8 100%)',
+                                  ? 'linear-gradient(180deg, #22D3EE 0%, #7C3AED 100%)'
+                                  : 'linear-gradient(180deg, #A78BFA 0%, #4F46E5 100%)',
                           }}
                         />
                       </div>
                       <span
                         className={`font-mono text-[10px] ${
-                          day.isToday ? 'font-semibold text-[#A3E635]' : 'text-[#94A3B8]'
+                          day.isToday ? 'font-semibold text-[#22D3EE]' : 'text-[#94A3B8]'
                         }`}
                       >
                         {day.isToday ? 'Now' : day.shortLabel.slice(0, 2)}
@@ -208,7 +218,7 @@ export function OpeningExperience({
 
             {/* Top subjects preview */}
             <div className="mt-5 space-y-2.5 border-t border-white/10 pt-4">
-              <div className="flex items-center justify-between text-xs text-[#9EB0CF]">
+              <div className="flex items-center justify-between text-xs text-[#A5B4D4]">
                 <span>Active subjects this week</span>
                 <span className="font-mono tabular-nums text-white">
                   {weeklySubjectStats.length}{' '}
@@ -232,7 +242,7 @@ export function OpeningExperience({
                         <span
                           className="w-10 text-right font-semibold"
                           style={{
-                            color: idx === 0 ? '#A3E635' : idx === 1 ? '#60A5FA' : '#E07A5F',
+                            color: idx === 0 ? '#22D3EE' : idx === 1 ? '#A78BFA' : '#34D399',
                           }}
                         >
                           {sub.percentage}%
@@ -245,7 +255,7 @@ export function OpeningExperience({
             </div>
           </div>
 
-          <p className="mt-3 text-center text-[11px] text-[#7C8EAA]">
+          <p className="mt-3 text-center text-[11px] text-[#8292B8]">
             Demo application — fictional study data shown for preview. Stored strictly in your browser.
           </p>
         </div>

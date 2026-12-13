@@ -40,16 +40,16 @@ const THEME_OPTIONS: {
   Icon: typeof Sun;
 }[] = [
   {
-    id: 'light',
-    label: 'Light editorial',
-    description: 'Warm ivory paper surfaces with deep ink analytics accents.',
-    Icon: Sun,
+    id: 'dark',
+    label: 'Midnight dark',
+    description: 'Deep navy & midnight-purple glass surfaces with violet and cyan accents.',
+    Icon: Moon,
   },
   {
-    id: 'dark',
-    label: 'Dark focus',
-    description: 'Low-glare midnight navy surfaces for evening study sessions.',
-    Icon: Moon,
+    id: 'light',
+    label: 'Light editorial',
+    description: 'Crisp high-contrast light surfaces harmonized with violet and teal accents.',
+    Icon: Sun,
   },
   {
     id: 'system',

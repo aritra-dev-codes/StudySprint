@@ -91,16 +91,16 @@ export function DailyActivityChart({ data, emptyAction }: DailyActivityChartProp
 
           <defs>
             <linearGradient id={`bar-today-${gradId}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#A3E635" />
-              <stop offset="100%" stopColor="#2563EB" />
+              <stop offset="0%" stopColor="#22D3EE" />
+              <stop offset="100%" stopColor="#7C3AED" />
             </linearGradient>
             <linearGradient id={`bar-cobalt-${gradId}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#3B82F6" />
-              <stop offset="100%" stopColor="#1D4ED8" />
+              <stop offset="0%" stopColor="#A78BFA" />
+              <stop offset="100%" stopColor="#6366F1" />
             </linearGradient>
             <linearGradient id={`bar-hover-${gradId}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#60A5FA" />
-              <stop offset="100%" stopColor="#2563EB" />
+              <stop offset="0%" stopColor="#67E8F9" />
+              <stop offset="100%" stopColor="#8B5CF6" />
             </linearGradient>
           </defs>
 

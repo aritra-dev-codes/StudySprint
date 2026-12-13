@@ -455,45 +455,127 @@ export function getUniqueSubjects(entries: StudyEntry[], suggestions: string[] =
   return Array.from(seen.values());
 }
 
+export interface StreakCalendarDay {
+  date: string;
+  shortWeekday: string;
+  dateLabel: string;
+  dayNumber: number;
+  active: boolean;
+  totalMinutes: number;
+  sessionCount: number;
+  isToday: boolean;
+}
+
 export interface StudyStreakSummary {
   currentStreakDays: number;
   longestStreakDays: number;
+  totalActiveDays: number;
   studiedToday: boolean;
+  lastActiveDate: string | null;
+  motivationalMessage: string;
+  recentCalendar: StreakCalendarDay[];
+}
+
+function buildStreakMotivation(
+  currentStreakDays: number,
+  longestStreakDays: number,
+  studiedToday: boolean,
+  totalActiveDays: number,
+): string {
+  if (totalActiveDays === 0) {
+    return 'Log your first completed study session to ignite your revision streak.';
+  }
+  if (currentStreakDays === 0) {
+    return longestStreakDays > 0
+      ? `Your best run is ${longestStreakDays} ${longestStreakDays === 1 ? 'day' : 'days'}. Log a session today to start a fresh streak.`
+      : 'Log a session today to start building a consistent daily study rhythm.';
+  }
+  if (!studiedToday) {
+    return `You studied yesterday — log one session today to extend your streak to ${currentStreakDays + 1} days.`;
+  }
+  if (currentStreakDays >= longestStreakDays && currentStreakDays >= 5) {
+    return `New personal best! ${currentStreakDays} consecutive days of focused revision.`;
+  }
+  if (currentStreakDays >= 7) {
+    return `Outstanding momentum — ${currentStreakDays} straight days of study logged.`;
+  }
+  if (currentStreakDays >= 3) {
+    return `Strong habit forming. Keep your ${currentStreakDays}-day revision streak going tomorrow.`;
+  }
+  return 'Great start today. Show up again tomorrow to build daily study momentum.';
 }
 
 /**
- * Computes consecutive local calendar study days (optional revision streak).
- * Excludes invalid/future dates and non-positive durations.
- * If the user hasn't studied today yet but studied yesterday, the active streak
- * remains intact through yesterday and reports studiedToday = false.
+ * Computes consecutive local calendar study days (Revision Streak bonus feature).
+ * Uses existing study entries as the sole source of truth (no duplicate localStorage keys).
+ * - Multiple entries on the same date count as one active day.
+ * - Excludes invalid/future dates and non-positive durations.
+ * - Handles month changes, year transitions, and DST safely via local calendar date math.
+ * - If studied today: counts streak ending today.
+ * - If not studied today but studied yesterday: retains streak ending yesterday.
+ * - Otherwise: current streak is 0 while longest streak preserves the historical maximum.
  */
 export function calculateStudyStreak(
   entries: StudyEntry[],
   todayStr: string = getTodayLocalDate(),
 ): StudyStreakSummary {
-  const activeDates = new Set<string>();
+  const byDate = new Map<string, { totalMinutes: number; sessionCount: number }>();
+
   for (const entry of entries) {
     if (!isValidDateString(entry.date)) continue;
-    if (getSafePositiveMinutes(entry.minutes) <= 0) continue;
-    if (daysBetweenLocalDates(entry.date, todayStr) < 0) continue; // exclude future dates
-    activeDates.add(entry.date);
+    const safeMinutes = getSafePositiveMinutes(entry.minutes);
+    if (safeMinutes <= 0) continue;
+    if (daysBetweenLocalDates(entry.date, todayStr) < 0) continue; // strictly exclude future dates
+
+    const existing = byDate.get(entry.date) ?? { totalMinutes: 0, sessionCount: 0 };
+    existing.totalMinutes += safeMinutes;
+    existing.sessionCount += 1;
+    byDate.set(entry.date, existing);
   }
 
-  if (activeDates.size === 0) {
-    return { currentStreakDays: 0, longestStreakDays: 0, studiedToday: false };
+  // Build chronological 14-day local calendar ending today
+  const recentCalendar: StreakCalendarDay[] = [];
+  for (let offset = -13; offset <= 0; offset += 1) {
+    const dateStr = shiftLocalDate(todayStr, offset);
+    const bucket = byDate.get(dateStr);
+    const dayNumber = Number.parseInt(dateStr.slice(8, 10), 10);
+    recentCalendar.push({
+      date: dateStr,
+      shortWeekday: formatShortWeekday(dateStr),
+      dateLabel: formatShortMonthDay(dateStr),
+      dayNumber: Number.isFinite(dayNumber) ? dayNumber : 0,
+      active: Boolean(bucket && bucket.totalMinutes > 0),
+      totalMinutes: bucket?.totalMinutes ?? 0,
+      sessionCount: bucket?.sessionCount ?? 0,
+      isToday: dateStr === todayStr,
+    });
   }
 
-  const studiedToday = activeDates.has(todayStr);
+  if (byDate.size === 0) {
+    return {
+      currentStreakDays: 0,
+      longestStreakDays: 0,
+      totalActiveDays: 0,
+      studiedToday: false,
+      lastActiveDate: null,
+      motivationalMessage: buildStreakMotivation(0, 0, false, 0),
+      recentCalendar,
+    };
+  }
+
+  const studiedToday = byDate.has(todayStr);
   const yesterdayStr = shiftLocalDate(todayStr, -1);
 
   let currentStreakDays = 0;
-  let cursor = studiedToday ? todayStr : activeDates.has(yesterdayStr) ? yesterdayStr : null;
-  while (cursor && activeDates.has(cursor)) {
+  let cursor = studiedToday ? todayStr : byDate.has(yesterdayStr) ? yesterdayStr : null;
+  while (cursor && byDate.has(cursor)) {
     currentStreakDays += 1;
     cursor = shiftLocalDate(cursor, -1);
   }
 
-  const sortedAsc = Array.from(activeDates).sort();
+  const sortedAsc = Array.from(byDate.keys()).sort();
+  const lastActiveDate = sortedAsc[sortedAsc.length - 1] ?? null;
+
   let longestStreakDays = 1;
   let run = 1;
   for (let i = 1; i < sortedAsc.length; i += 1) {
@@ -505,5 +587,18 @@ export function calculateStudyStreak(
     }
   }
 
-  return { currentStreakDays, longestStreakDays, studiedToday };
+  return {
+    currentStreakDays,
+    longestStreakDays,
+    totalActiveDays: byDate.size,
+    studiedToday,
+    lastActiveDate,
+    motivationalMessage: buildStreakMotivation(
+      currentStreakDays,
+      longestStreakDays,
+      studiedToday,
+      byDate.size,
+    ),
+    recentCalendar,
+  };
 }

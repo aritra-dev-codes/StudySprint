@@ -30,7 +30,34 @@ import {
   StorageLike,
 } from '../storage';
 import { validateDateRange, validateStudyEntry, validateWeeklyGoal } from '../validation';
-import { StudyEntry } from '../../types/study';
+import {
+  calculateTimerProgressPercent,
+  createInitialFocusTimerState,
+  DEFAULT_FOCUS_TIMER_SETTINGS,
+  formatCountdownMs,
+  loadFocusTimerSettings,
+  loadFocusTimerState,
+  pauseFocusTimer,
+  resetFocusTimer,
+  resumeFocusTimer,
+  saveFocusTimerSettings,
+  saveFocusTimerState,
+  startFocusTimer,
+  switchFocusTimerMode,
+  tickFocusTimer,
+  validateFocusTimerSettings,
+} from '../focusTimer';
+import {
+  createSampleExams,
+  evaluateExamCountdown,
+  EXAM_STORAGE_KEYS,
+  getNearestUpcomingExam,
+  loadExamsFromStorage,
+  saveExamsToStorage,
+  sortExamCountdowns,
+  validateExamInput,
+} from '../exams';
+import { ExamItem, StudyEntry } from '../../types/study';
 
 const TODAY = '2026-12-10';
 let passed = 0;
@@ -557,64 +584,346 @@ runTest('Unavailable localStorage falls back gracefully in memory without throwi
   assert.ok(saveRes.error);
 });
 
-// 10. Optional Extra: Deterministic Study Streak Tests
-runTest('Study streak counts consecutive local calendar days from sample data and updates on gaps', () => {
+// 10. Revision Streak Bonus Feature Tests
+runTest('Study streak counts consecutive local calendar days from sample data and updates on edit/delete gaps', () => {
   const sample = createSampleEntries(TODAY);
   // Sample entries are on 0, -1, -2, -3, -4, and -11 => 5 consecutive days ending today
   const streak = calculateStudyStreak(sample, TODAY);
   assert.equal(streak.currentStreakDays, 5);
   assert.equal(streak.longestStreakDays, 5);
+  assert.equal(streak.totalActiveDays, 6);
   assert.equal(streak.studiedToday, true);
+  assert.equal(streak.recentCalendar.length, 14);
+  assert.equal(streak.recentCalendar[13].isToday, true);
+  assert.equal(streak.recentCalendar[13].active, true);
+  assert.ok(streak.motivationalMessage.length > 0);
 
-  // Removing day -1 breaks current streak down to 1 (today only), while longest remains 3 (-2, -3, -4)
-  const broken = sample.filter((e) => e.date !== shiftLocalDate(TODAY, -1));
-  const brokenStreak = calculateStudyStreak(broken, TODAY);
+  // Deleting day -1 breaks current streak down to 1 (today only), while longest remains 3 (-2, -3, -4)
+  const afterDelete = sample.filter((e) => e.date !== shiftLocalDate(TODAY, -1));
+  const brokenStreak = calculateStudyStreak(afterDelete, TODAY);
   assert.equal(brokenStreak.currentStreakDays, 1);
   assert.equal(brokenStreak.longestStreakDays, 3);
   assert.equal(brokenStreak.studiedToday, true);
+
+  // Editing an older entry's date back to yesterday restores the 5-day streak immediately
+  const afterEdit = afterDelete.map((e) =>
+    e.id === 'sample-history-industrial' ? { ...e, date: shiftLocalDate(TODAY, -1) } : e,
+  );
+  const restored = calculateStudyStreak(afterEdit, TODAY);
+  assert.equal(restored.currentStreakDays, 5);
+  assert.equal(restored.longestStreakDays, 5);
 });
 
-runTest('Study streak handles empty history, yesterday-ending active streak, and excludes future dates', () => {
-  assert.deepEqual(calculateStudyStreak([], TODAY), {
-    currentStreakDays: 0,
-    longestStreakDays: 0,
-    studiedToday: false,
-  });
-
-  const yesterdayOnly: StudyEntry[] = [
-    {
-      id: 'y1',
-      date: shiftLocalDate(TODAY, -1),
-      subject: 'Physics',
-      topic: 'Waves',
-      minutes: 45,
-      confidence: 4,
-      createdAt: '2026-12-09T10:00:00Z',
-    },
-    {
-      id: 'y2',
-      date: shiftLocalDate(TODAY, -2),
-      subject: 'Math',
-      topic: 'Matrices',
-      minutes: 30,
-      confidence: 3,
-      createdAt: '2026-12-08T10:00:00Z',
-    },
-    {
-      id: 'future-ignored',
-      date: shiftLocalDate(TODAY, 1),
-      subject: 'Chemistry',
-      topic: 'Future session',
-      minutes: 60,
-      confidence: 5,
-      createdAt: '2026-12-10T10:00:00Z',
-    },
+runTest('Multiple entries on the same date count as a single active streak day', () => {
+  const sameDayMultiple: StudyEntry[] = [
+    { id: 'd1', date: TODAY, subject: 'Math', topic: 'Algebra', minutes: 30, confidence: 4, createdAt: '2026-12-10T08:00:00Z' },
+    { id: 'd2', date: TODAY, subject: 'Physics', topic: 'Optics', minutes: 45, confidence: 3, createdAt: '2026-12-10T10:00:00Z' },
+    { id: 'd3', date: TODAY, subject: 'Chemistry', topic: 'Acids', minutes: 25, confidence: 5, createdAt: '2026-12-10T14:00:00Z' },
+    { id: 'd4', date: shiftLocalDate(TODAY, -1), subject: 'Biology', topic: 'Genetics', minutes: 40, confidence: 4, createdAt: '2026-12-09T10:00:00Z' },
   ];
-
-  const streak = calculateStudyStreak(yesterdayOnly, TODAY);
+  const streak = calculateStudyStreak(sameDayMultiple, TODAY);
   assert.equal(streak.currentStreakDays, 2);
   assert.equal(streak.longestStreakDays, 2);
-  assert.equal(streak.studiedToday, false);
+  assert.equal(streak.totalActiveDays, 2);
+  assert.equal(streak.recentCalendar[13].totalMinutes, 100);
+  assert.equal(streak.recentCalendar[13].sessionCount, 3);
+});
+
+runTest('Study streak handles month transitions, year transitions, leap years, yesterday grace, broken streak, and future dates', () => {
+  // Empty state
+  const empty = calculateStudyStreak([], TODAY);
+  assert.equal(empty.currentStreakDays, 0);
+  assert.equal(empty.longestStreakDays, 0);
+  assert.equal(empty.totalActiveDays, 0);
+  assert.equal(empty.studiedToday, false);
+  assert.equal(empty.recentCalendar.length, 14);
+
+  // Year boundary: Dec 30, Dec 31, Jan 1, Jan 2 => 4-day streak
+  const yearBoundary: StudyEntry[] = [
+    { id: 'yb1', date: '2025-12-30', subject: 'Math', topic: 'T1', minutes: 30, confidence: 4, createdAt: '2025-12-30T10:00:00Z' },
+    { id: 'yb2', date: '2025-12-31', subject: 'Math', topic: 'T2', minutes: 30, confidence: 4, createdAt: '2025-12-31T10:00:00Z' },
+    { id: 'yb3', date: '2026-01-01', subject: 'Math', topic: 'T3', minutes: 30, confidence: 4, createdAt: '2026-01-01T10:00:00Z' },
+    { id: 'yb4', date: '2026-01-02', subject: 'Math', topic: 'T4', minutes: 30, confidence: 4, createdAt: '2026-01-02T10:00:00Z' },
+  ];
+  const ybStreak = calculateStudyStreak(yearBoundary, '2026-01-02');
+  assert.equal(ybStreak.currentStreakDays, 4);
+  assert.equal(ybStreak.longestStreakDays, 4);
+
+  // Leap year transition: Feb 28 -> Feb 29 -> Mar 1 (2024)
+  const leapBoundary: StudyEntry[] = [
+    { id: 'lp1', date: '2024-02-28', subject: 'Physics', topic: 'L1', minutes: 30, confidence: 4, createdAt: '2024-02-28T10:00:00Z' },
+    { id: 'lp2', date: '2024-02-29', subject: 'Physics', topic: 'L2', minutes: 30, confidence: 4, createdAt: '2024-02-29T10:00:00Z' },
+    { id: 'lp3', date: '2024-03-01', subject: 'Physics', topic: 'L3', minutes: 30, confidence: 4, createdAt: '2024-03-01T10:00:00Z' },
+  ];
+  assert.equal(calculateStudyStreak(leapBoundary, '2024-03-01').currentStreakDays, 3);
+
+  // Yesterday-ending streak retains active count while studiedToday = false; future dates ignored
+  const yesterdayOnly: StudyEntry[] = [
+    { id: 'y1', date: shiftLocalDate(TODAY, -1), subject: 'Physics', topic: 'Waves', minutes: 45, confidence: 4, createdAt: '2026-12-09T10:00:00Z' },
+    { id: 'y2', date: shiftLocalDate(TODAY, -2), subject: 'Math', topic: 'Matrices', minutes: 30, confidence: 3, createdAt: '2026-12-08T10:00:00Z' },
+    { id: 'future-ignored', date: shiftLocalDate(TODAY, 1), subject: 'Chemistry', topic: 'Future session', minutes: 60, confidence: 5, createdAt: '2026-12-10T10:00:00Z' },
+  ];
+  const yStreak = calculateStudyStreak(yesterdayOnly, TODAY);
+  assert.equal(yStreak.currentStreakDays, 2);
+  assert.equal(yStreak.longestStreakDays, 2);
+  assert.equal(yStreak.studiedToday, false);
+
+  // Neither today nor yesterday studied => currentStreak = 0, longest preserved
+  const staleHistory: StudyEntry[] = [
+    { id: 's1', date: shiftLocalDate(TODAY, -3), subject: 'History', topic: 'A', minutes: 30, confidence: 3, createdAt: '2026-12-07T10:00:00Z' },
+    { id: 's2', date: shiftLocalDate(TODAY, -4), subject: 'History', topic: 'B', minutes: 30, confidence: 3, createdAt: '2026-12-06T10:00:00Z' },
+    { id: 's3', date: shiftLocalDate(TODAY, -5), subject: 'History', topic: 'C', minutes: 30, confidence: 3, createdAt: '2026-12-05T10:00:00Z' },
+  ];
+  const staleStreak = calculateStudyStreak(staleHistory, TODAY);
+  assert.equal(staleStreak.currentStreakDays, 0);
+  assert.equal(staleStreak.longestStreakDays, 3);
+  assert.equal(staleStreak.studiedToday, false);
+});
+
+// 11. Focus Timer Bonus Feature Tests
+runTest('Focus Timer uses 25/5/15 defaults and validates custom duration boundaries', () => {
+  assert.equal(DEFAULT_FOCUS_TIMER_SETTINGS.focusMinutes, 25);
+  assert.equal(DEFAULT_FOCUS_TIMER_SETTINGS.shortBreakMinutes, 5);
+  assert.equal(DEFAULT_FOCUS_TIMER_SETTINGS.longBreakMinutes, 15);
+
+  const valid = validateFocusTimerSettings({
+    focusMinutes: '50',
+    shortBreakMinutes: '10',
+    longBreakMinutes: '20',
+    soundEnabled: false,
+  });
+  assert.equal(valid.isValid, true);
+  assert.equal(valid.sanitized?.focusMinutes, 50);
+  assert.equal(valid.sanitized?.shortBreakMinutes, 10);
+  assert.equal(valid.sanitized?.longBreakMinutes, 20);
+  assert.equal(valid.sanitized?.soundEnabled, false);
+
+  const invalid = validateFocusTimerSettings({
+    focusMinutes: '0',
+    shortBreakMinutes: '61',
+    longBreakMinutes: '12.5',
+    soundEnabled: true,
+  });
+  assert.equal(invalid.isValid, false);
+  assert.ok(invalid.errors.focusMinutes);
+  assert.ok(invalid.errors.shortBreakMinutes);
+  assert.ok(invalid.errors.longBreakMinutes);
+});
+
+runTest('Focus Timer start, idempotency, pause, resume, reset, and mode switching prevent duplicate timers', () => {
+  const t0 = 1_700_000_000_000;
+  const initial = createInitialFocusTimerState(DEFAULT_FOCUS_TIMER_SETTINGS, 'focus');
+  assert.equal(initial.status, 'idle');
+  assert.equal(formatCountdownMs(initial.remainingMs), '25:00');
+  assert.equal(calculateTimerProgressPercent(initial), 0);
+
+  const started = startFocusTimer(initial, t0);
+  assert.equal(started.status, 'running');
+  assert.equal(started.endTimestampMs, t0 + 25 * 60_000);
+
+  // Starting an already-running timer preserves the exact endTimestampMs (prevents concurrent/restarted timers)
+  const duplicateStart = startFocusTimer(started, t0 + 10_000);
+  assert.equal(duplicateStart.status, 'running');
+  assert.equal(duplicateStart.endTimestampMs, started.endTimestampMs);
+  assert.equal(duplicateStart.remainingMs, started.remainingMs - 10_000);
+
+  // Pause 5 minutes later => 20 minutes left, endTimestampMs cleared
+  const paused = pauseFocusTimer(started, t0 + 5 * 60_000);
+  assert.equal(paused.status, 'paused');
+  assert.equal(paused.remainingMs, 20 * 60_000);
+  assert.equal(paused.endTimestampMs, null);
+  assert.equal(calculateTimerProgressPercent(paused), 20);
+
+  // Resume 10 minutes later => fresh endTimestampMs = now + 20m
+  const resumed = resumeFocusTimer(paused, t0 + 15 * 60_000);
+  assert.equal(resumed.status, 'running');
+  assert.equal(resumed.endTimestampMs, t0 + 35 * 60_000);
+
+  // Switching mode stops active countdown cleanly
+  const switched = switchFocusTimerMode(resumed, DEFAULT_FOCUS_TIMER_SETTINGS, 'shortBreak');
+  assert.equal(switched.mode, 'shortBreak');
+  assert.equal(switched.status, 'idle');
+  assert.equal(switched.remainingMs, 5 * 60_000);
+  assert.equal(switched.endTimestampMs, null);
+
+  // Reset restores full duration
+  const reset = resetFocusTimer(paused, DEFAULT_FOCUS_TIMER_SETTINGS);
+  assert.equal(reset.status, 'idle');
+  assert.equal(reset.remainingMs, 25 * 60_000);
+});
+
+runTest('Focus Timer calculates remaining time accurately from timestamps across background tab delays', () => {
+  const t0 = 1_700_000_000_000;
+  const focusRunning = startFocusTimer(
+    createInitialFocusTimerState(DEFAULT_FOCUS_TIMER_SETTINGS, 'focus'),
+    t0,
+  );
+
+  // Simulate browser tab throttled for 12 minutes 30 seconds
+  const midTick = tickFocusTimer(focusRunning, t0 + (12 * 60 + 30) * 1000);
+  assert.equal(midTick.status, 'running');
+  assert.equal(formatCountdownMs(midTick.remainingMs), '12:30');
+  assert.equal(calculateTimerProgressPercent(midTick), 50);
+
+  // Simulate elapsed past endTimestamp => completes and records completedFocusMinutes
+  const doneTick = tickFocusTimer(midTick, t0 + 26 * 60_000);
+  assert.equal(doneTick.status, 'completed');
+  assert.equal(doneTick.remainingMs, 0);
+  assert.equal(doneTick.completedFocusMinutes, 25);
+
+  // Break mode completion must NOT set completedFocusMinutes (never prompts fake study log)
+  const breakRunning = startFocusTimer(
+    createInitialFocusTimerState(DEFAULT_FOCUS_TIMER_SETTINGS, 'shortBreak'),
+    t0,
+  );
+  const breakDone = tickFocusTimer(breakRunning, t0 + 6 * 60_000);
+  assert.equal(breakDone.status, 'completed');
+  assert.equal(breakDone.completedFocusMinutes, null);
+});
+
+runTest('Focus Timer persists settings & state separately in localStorage and resolves elapsed time on reload', () => {
+  const mockStorage = createMemoryStorage();
+  const customSettings = {
+    focusMinutes: 40,
+    shortBreakMinutes: 8,
+    longBreakMinutes: 20,
+    soundEnabled: false,
+  };
+  assert.equal(saveFocusTimerSettings(customSettings, mockStorage), true);
+
+  const loadedSettings = loadFocusTimerSettings(mockStorage);
+  assert.deepEqual(loadedSettings, customSettings);
+
+  const t0 = 1_700_000_000_000;
+  const running = startFocusTimer(createInitialFocusTimerState(customSettings, 'focus'), t0);
+  assert.equal(saveFocusTimerState(running, mockStorage), true);
+
+  // Reload 10 minutes later => 30:00 remaining
+  const hydratedMid = loadFocusTimerState(loadedSettings, t0 + 10 * 60_000, mockStorage);
+  assert.equal(hydratedMid.status, 'running');
+  assert.equal(formatCountdownMs(hydratedMid.remainingMs), '30:00');
+
+  // Reload 45 minutes later => automatically completed with 40 completedFocusMinutes
+  const hydratedDone = loadFocusTimerState(loadedSettings, t0 + 45 * 60_000, mockStorage);
+  assert.equal(hydratedDone.status, 'completed');
+  assert.equal(hydratedDone.completedFocusMinutes, 40);
+
+  // StudyEntry storage remains untouched by Focus Timer operations
+  assert.equal(mockStorage.getItem(STORAGE_KEYS.ENTRIES), null);
+});
+
+// 12. Exam Countdown Bonus Feature Tests
+runTest('Exam Countdown validates blank fields, invalid dates, and reminder window bounds cleanly', () => {
+  const ok = validateExamInput(
+    {
+      name: '  Physics   Midterm ',
+      subject: '  physics ',
+      date: '2026-12-20',
+      reminderDaysBefore: '7',
+      notes: '  Review kinematics  ',
+    },
+    ['Physics', 'Mathematics'],
+  );
+  assert.equal(ok.valid, true);
+  assert.equal(ok.sanitized?.name, 'Physics Midterm');
+  assert.equal(ok.sanitized?.subject, 'Physics');
+  assert.equal(ok.sanitized?.reminderDaysBefore, 7);
+  assert.equal(ok.sanitized?.notes, 'Review kinematics');
+
+  const bad = validateExamInput({
+    name: '   ',
+    subject: '',
+    date: '2026-02-30',
+    reminderDaysBefore: '95',
+    notes: 'x'.repeat(161),
+  });
+  assert.equal(bad.valid, false);
+  assert.ok(bad.errors.name);
+  assert.ok(bad.errors.subject);
+  assert.ok(bad.errors.date);
+  assert.ok(bad.errors.reminderDaysBefore);
+  assert.ok(bad.errors.notes);
+});
+
+runTest('Exam Countdown calculates local calendar days accurately for today, reminder, upcoming, passed, and year boundary', () => {
+  const baseExam = (id: string, date: string, reminderDaysBefore = 7): ExamItem => ({
+    id,
+    name: `Exam ${id}`,
+    subject: 'Mathematics',
+    date,
+    reminderDaysBefore,
+    createdAt: '2026-12-01T09:00:00Z',
+  });
+
+  const todayView = evaluateExamCountdown(baseExam('today', TODAY), TODAY);
+  assert.equal(todayView.daysRemaining, 0);
+  assert.equal(todayView.status, 'today');
+
+  const reminderView = evaluateExamCountdown(baseExam('rem', shiftLocalDate(TODAY, 3), 7), TODAY);
+  assert.equal(reminderView.daysRemaining, 3);
+  assert.equal(reminderView.status, 'reminder');
+
+  const upcomingView = evaluateExamCountdown(baseExam('up', shiftLocalDate(TODAY, 14), 7), TODAY);
+  assert.equal(upcomingView.daysRemaining, 14);
+  assert.equal(upcomingView.status, 'upcoming');
+
+  const passedView = evaluateExamCountdown(baseExam('old', shiftLocalDate(TODAY, -2), 7), TODAY);
+  assert.equal(passedView.daysRemaining, -2);
+  assert.equal(passedView.status, 'passed');
+
+  // Year boundary check: Dec 30 -> Jan 2 = 3 days remaining
+  const yearBoundary = evaluateExamCountdown(baseExam('ny', '2027-01-02', 5), '2026-12-30');
+  assert.equal(yearBoundary.daysRemaining, 3);
+  assert.equal(yearBoundary.status, 'reminder');
+});
+
+runTest('Exam Countdown sorts upcoming chronologically, highlights nearest non-passed exam, and archives passed exams after', () => {
+  const exams: ExamItem[] = [
+    { id: 'e-far', name: 'Final', subject: 'History', date: shiftLocalDate(TODAY, 20), reminderDaysBefore: 7, createdAt: '2026-12-01T00:00:00Z' },
+    { id: 'e-past', name: 'Old Quiz', subject: 'Biology', date: shiftLocalDate(TODAY, -3), reminderDaysBefore: 3, createdAt: '2026-12-01T00:00:00Z' },
+    { id: 'e-today', name: 'Lab Test', subject: 'Physics', date: TODAY, reminderDaysBefore: 5, createdAt: '2026-12-01T00:00:00Z' },
+    { id: 'e-soon', name: 'Unit Exam', subject: 'Chemistry', date: shiftLocalDate(TODAY, 4), reminderDaysBefore: 7, createdAt: '2026-12-01T00:00:00Z' },
+  ];
+
+  const sorted = sortExamCountdowns(exams, TODAY);
+  assert.deepEqual(
+    sorted.map((item) => item.exam.id),
+    ['e-today', 'e-soon', 'e-far', 'e-past'],
+  );
+
+  const nearest = getNearestUpcomingExam(sorted);
+  assert.equal(nearest?.exam.id, 'e-today');
+
+  // Deleting nearest promotes the next chronological exam
+  const afterDelete = sortExamCountdowns(exams.filter((e) => e.id !== 'e-today'), TODAY);
+  assert.equal(getNearestUpcomingExam(afterDelete)?.exam.id, 'e-soon');
+
+  // Only passed exams => nearest is null
+  const onlyPassed = sortExamCountdowns([exams[1]], TODAY);
+  assert.equal(getNearestUpcomingExam(onlyPassed), null);
+});
+
+runTest('Exam Countdown persists cleanly in isolated localStorage keys and recovers from corrupt JSON', () => {
+  const mockStorage = createMemoryStorage();
+  const sample = createSampleExams(TODAY);
+  assert.equal(sample.length, 3);
+
+  assert.equal(saveExamsToStorage(sample, mockStorage), true);
+  const reloaded = loadExamsFromStorage(mockStorage);
+  assert.equal(reloaded.initialized, true);
+  assert.equal(reloaded.recoveredFromError, false);
+  assert.equal(reloaded.exams.length, 3);
+  assert.equal(mockStorage.getItem(STORAGE_KEYS.ENTRIES), null);
+
+  // Corrupt payload triggers safe backup and reset
+  const corruptStorage = createMemoryStorage({
+    [EXAM_STORAGE_KEYS.INITIALIZED]: 'true',
+    [EXAM_STORAGE_KEYS.EXAMS]: '{broken_exams_json',
+  });
+  const recovered = loadExamsFromStorage(corruptStorage);
+  assert.equal(recovered.recoveredFromError, true);
+  assert.deepEqual(recovered.exams, []);
+  assert.equal(corruptStorage.dump()[EXAM_STORAGE_KEYS.CORRUPT_BACKUP], '{broken_exams_json');
 });
 
 console.log(`\nAll ${passed} StudySprint verification tests passed.`);

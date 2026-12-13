@@ -101,7 +101,7 @@ export function AnalyticsPage({
       <section className="ss-ink-panel p-6 sm:p-7">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-4">
           <div className="flex items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-[#A3E635]" aria-hidden="true" />
+            <BarChart3 className="h-4 w-4 text-[#22D3EE]" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-white">Recorded study metrics</h2>
           </div>
           <span className="font-mono text-xs tabular-nums text-[#9EB0CF]">
@@ -115,7 +115,7 @@ export function AnalyticsPage({
             <p className="mt-2 font-mono text-3xl font-semibold tabular-nums text-white sm:text-4xl">
               {weeklyEntries.length}
             </p>
-            <p className="mt-1.5 font-mono text-xs tabular-nums text-[#A3E635]">
+            <p className="mt-1.5 font-mono text-xs tabular-nums text-[#22D3EE]">
               {formatMinutesToHoursMins(weeklyMinutes)} ({formatHoursDecimal(weeklyMinutes)})
             </p>
           </div>

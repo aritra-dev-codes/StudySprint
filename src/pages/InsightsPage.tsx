@@ -71,12 +71,12 @@ export function InsightsPage({
                     : Info;
             const inkTone =
               alert.priority === 'positive'
-                ? 'text-[#A3E635]'
+                ? 'text-[#34D399]'
                 : alert.priority === 'high'
-                  ? 'text-[#E07A5F]'
+                  ? 'text-[#FB7185]'
                   : alert.priority === 'medium'
                     ? 'text-[#FBBF24]'
-                    : 'text-[#60A5FA]';
+                    : 'text-[#22D3EE]';
             const priorityLabel =
               alert.priority === 'positive'
                 ? 'Goal met'

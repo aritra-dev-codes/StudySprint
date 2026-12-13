@@ -14,7 +14,7 @@ function readStoredTheme(): ThemeMode {
   } catch {
     // Ignore storage read error
   }
-  return 'light';
+  return 'dark';
 }
 
 function readOnboardingSeen(): boolean {
